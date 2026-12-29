@@ -86,6 +86,7 @@ void LOGIC_ResetState();
 void LOGIC_FaultResetPrepare();
 void LOGIC_PowerOnPrepare();
 Boolean LOGIC_StartQrr(Boolean SinglePulse);
+Boolean LOGIC_StartQrrTq(Boolean SinglePulse);
 Boolean LOGIC_StartMeasurement(Int16U PulseCount, Int16U TrigTime, Boolean TimeX10);
 void LOGIC_PowerOffPrepare();
 void LOGIC_Process();

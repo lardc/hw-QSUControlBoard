@@ -32,6 +32,14 @@
 #define FALL_DOP_TIME				100				// мкс
 #define FALL_MIN_TIME				10				// мкс
 
+// Параметры измерения Tq
+#define UNIT_TQ_MEASURE_PULSES		11
+#define UNIT_TQ_EXTRA_PULSES		15
+#define UNIT_MAX_NUM_OF_PULSES		(UNIT_TQ_MEASURE_PULSES + UNIT_TQ_EXTRA_PULSES)
+#define TQ_FIRST_PROBE				100				// мкс
+#define TQ_MAX_TIME					1000			// мкс
+#define VR_MIN_HIGH					(-100)			// В
+
 // Временные параметры импульса, мкс
 #define DC_READY_TIMEOUT_DELAY		5000
 #define DC_DRIVER_OFF_DELAY_MIN		200

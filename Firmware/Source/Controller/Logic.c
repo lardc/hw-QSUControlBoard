@@ -24,6 +24,18 @@ typedef struct __QrrSeries
 	Boolean UseLowScale;
 } QrrSeries;
 
+typedef struct __TqSeries
+{
+	Int16U CurrentZero;
+	Int16U AdjustedZero;
+	Int16U LastHalf;
+	Int16U Time;
+	Int16U Vd;
+	Int16S Vr_min;
+	Boolean MaxTimeActive;
+	Boolean FinalIncrease;
+} TqSeries;
+
 volatile ExternalDeviceState LOGIC_ExtDeviceState;
 volatile DeviceSubState LOGIC_StateRealTime = LSRT_None;
 volatile Int32U LOGIC_RealTimeCounter = 0;
@@ -33,7 +45,8 @@ static DRCUConfig DRCUSettings;
 static Int16U MeasurementMode, CROVU_Voltage, CROVU_VoltageRate, FCROVU_IShortCircuit;
 static Boolean CROVU_StartConfig;
 static QrrSeries Qrr;
-static Boolean QrrSinglePulse;
+static TqSeries Tq;
+static Boolean MeasurementSinglePulse;
 static Int16U PulsesRemain, MeasurementTrigTime;
 static Boolean MeasurementTimeX10, DUTTriggeredByCROVU;
 static Int64U GeneralTimeout, PulseToPulsePause;
@@ -269,6 +282,7 @@ void LOGIC_ResetState()
 {
 	LOGIC_ScopeResult = (ScopeResult){0};
 	Qrr = (QrrSeries){0};
+	Tq = (TqSeries){0};
 	PulsesRemain = 0;
 	PulseProblem = PROBLEM_NONE;
 	LOGIC_StateRealTime = LSRT_None;
@@ -323,7 +337,7 @@ Boolean LOGIC_StartMeasurement(Int16U PulseCount, Int16U TrigTime, Boolean TimeX
 	CONTROL_ResetData();
 	BHL_ResetError();
 	PulsesRemain = PulseCount;
-	QrrSinglePulse = PulseCount == 1;
+	MeasurementSinglePulse = PulseCount == 1;
 	MeasurementTrigTime = TrigTime;
 	MeasurementTimeX10 = TimeX10;
 
@@ -375,6 +389,122 @@ Boolean LOGIC_StartQrr(Boolean SinglePulse)
 }
 // ----------------------------------------
 
+Boolean LOGIC_StartQrrTq(Boolean SinglePulse)
+{
+	if(DataTable[REG_MODE] != MODE_QRR_TQ)
+		return FALSE;
+
+	float Current = DataTable[REG_DIRECT_CURRENT];
+	float RateIndex = DataTable[REG_CURRENT_FALL_RATE];
+	float VoltageRate = DataTable[REG_OSV_RATE];
+	float SingleDelay = DataTable[REG_TRIG_TIME];
+	if(!(Current >= DIRECT_CURRENT_MIN && Current <= DRCU_CURRENT_MAX) ||
+			!(RateIndex >= REVERSE_RATE_MIN && RateIndex <= REVERSE_RATE_MAX && RateIndex == (Int16U)RateIndex) ||
+			!(VoltageRate >= OSV_RATE_MIN && VoltageRate <= OSV_RATE_MAX) ||
+			(SinglePulse && !(SingleDelay >= TQ_SINGLE_PULSE_MIN && SingleDelay <= TQ_SINGLE_PULSE_MAX)))
+		return FALSE;
+
+	float Offset;
+	switch((Int16U)(VoltageRate * 10))
+	{
+		case 500:
+			Offset = DataTable[REG_TQ_TOFFS_50];
+			break;
+		case 1000:
+			Offset = DataTable[REG_TQ_TOFFS_100];
+			break;
+		case 2000:
+			Offset = DataTable[REG_TQ_TOFFS_200];
+			break;
+		default:
+			Offset = DataTable[REG_TQ_TOFFS_20];
+			break;
+	}
+	if(!(Offset >= 0 && Offset <= MAX_TQ_OFFSET))
+		return FALSE;
+
+	Int16U ZeroPoint = (Int32U)(Int16U)Current * 10 / LOGIC_FindFallRate((Int16U)RateIndex);
+	Int16U AdjustedZero = ZeroPoint > (Int16U)Offset ? ZeroPoint - (Int16U)Offset : 0;
+	Int16U Delay = AdjustedZero + (SinglePulse ? (Int16U)SingleDelay : TQ_FIRST_PROBE);
+	if(!LOGIC_StartMeasurement(SinglePulse ? 1 : UNIT_TQ_MEASURE_PULSES, Delay, FALSE))
+		return FALSE;
+
+	Tq.CurrentZero = ZeroPoint;
+	Tq.AdjustedZero = AdjustedZero;
+	return TRUE;
+}
+// ----------------------------------------
+
+static void LOGIC_TrimTqDelay(Boolean Increase)
+{
+	if(Increase)
+		MeasurementTrigTime += Tq.LastHalf;
+	else
+		MeasurementTrigTime = MeasurementTrigTime > Tq.LastHalf ? MeasurementTrigTime - Tq.LastHalf : 0;
+
+	Tq.LastHalf >>= 1;
+	DataTable[REG_DBG] = MeasurementTrigTime;
+
+	// В быстром режиме Qrrtq ограничивает поиск фактической расчётной точкой нуля.
+	if(MeasurementTimeX10 && MeasurementTrigTime < Tq.CurrentZero * 10U)
+		MeasurementTrigTime = Tq.CurrentZero * 10U;
+}
+// ----------------------------------------
+
+// Вызывается после учёта текущего импульса в счётчиках серии.
+static Int16U LOGIC_ContinueTqSearch(Boolean DeviceTriggered)
+{
+	if(Tq.MaxTimeActive)
+	{
+		Tq.MaxTimeActive = FALSE;
+		if(DeviceTriggered)
+		{
+			PulsesRemain = 0;
+			return PROBLEM_DEVICE_TRIGGERED;
+		}
+	}
+
+	if(PulsesRemain)
+	{
+		if(PulsesRemain + 1 == UNIT_TQ_MEASURE_PULSES)
+		{
+			if(DeviceTriggered)
+			{
+				MeasurementTrigTime = Tq.AdjustedZero + TQ_MAX_TIME;
+				Tq.LastHalf = TQ_MAX_TIME >> 1;
+				Tq.MaxTimeActive = TRUE;
+			}
+			else
+			{
+				MeasurementTimeX10 = TRUE;
+				--PulsesRemain;
+				MeasurementTrigTime = (Tq.AdjustedZero + TQ_FIRST_PROBE) * 10;
+				Tq.LastHalf = (TQ_FIRST_PROBE * 10) >> 1;
+				LOGIC_TrimTqDelay(FALSE);
+			}
+		}
+		else
+			LOGIC_TrimTqDelay(DeviceTriggered);
+	}
+	else if(DataTable[REG_PULSES_COUNTER] < UNIT_MAX_NUM_OF_PULSES)
+	{
+		if(DeviceTriggered)
+		{
+			Tq.FinalIncrease = TRUE;
+			PulsesRemain = 1;
+			++MeasurementTrigTime;
+		}
+		else if(!Tq.FinalIncrease && MeasurementTrigTime)
+		{
+			PulsesRemain = 1;
+			--MeasurementTrigTime;
+		}
+	}
+
+	return !PulsesRemain && DeviceTriggered ? PROBLEM_DEVICE_TRIGGERED : PROBLEM_NONE;
+}
+// ----------------------------------------
+
 static Int16U LOGIC_ScopeCurrentScale()
 {
 	if(MeasurementMode != MODE_QRR_ONLY || DataTable[REG_PULSES_COUNTER] == 0)
@@ -396,7 +526,8 @@ static Int16U LOGIC_CollectQrr()
 {
 	const ScopeResult *Result = &LOGIC_ScopeResult;
 	Boolean First = DataTable[REG_PULSES_COUNTER] == 0;
-	Boolean CanUseLowScale = First && !QrrSinglePulse && PulsesRemain > 1;
+	Boolean CanUseLowScale = MeasurementMode == MODE_QRR_ONLY && First &&
+			!MeasurementSinglePulse && PulsesRemain > 1;
 
 	if(!LOGIC_ExtDeviceState.SCOPE.Emulate)
 	{
@@ -408,7 +539,7 @@ static Int16U LOGIC_CollectQrr()
 		}
 		else if(Result->Irr > (Int32U)Result->Idc * IRR_TO_HIGH && !DataTable[REG_CALIBRATION_PROCESS])
 			return PROBLEM_IRR_TO_HIGH;
-		else if(Result->Irr < DataTable[REG_IRR_MIN] * 10)
+		else if(MeasurementMode == MODE_QRR_ONLY && Result->Irr < DataTable[REG_IRR_MIN] * 10)
 		{
 			if(!CanUseLowScale)
 				return PROBLEM_IRR_TO_LOW;
@@ -416,6 +547,15 @@ static Int16U LOGIC_CollectQrr()
 		}
 		else if(Result->Idc > (Int32U)DRCUSettings.Current * ID_TO_HIGH / 100)
 			return PROBLEM_ID_TO_HIGH;
+		else if(MeasurementMode == MODE_QRR_TQ && Result->Vr_min > VR_MIN_HIGH)
+			return PROBLEM_HIGH_VR_MIN;
+	}
+
+	if(MeasurementMode == MODE_QRR_TQ)
+	{
+		Tq.Time = (Int16U)(Result->ZeroV - Result->ZeroI);
+		Tq.Vd = Result->Vd;
+		Tq.Vr_min = Result->Vr_min;
 	}
 
 	if(First)
@@ -425,7 +565,7 @@ static Int16U LOGIC_CollectQrr()
 		Qrr.dIdt = Result->dIdt;
 	}
 
-	if(!First || QrrSinglePulse)
+	if(!First || MeasurementSinglePulse)
 	{
 		Qrr.SumIrr += Result->Irr;
 		Qrr.SumTrr += Result->Trr;
@@ -449,6 +589,13 @@ static void LOGIC_SaveQrrResults()
 	Int32U IntegralQrr = Qrr.SumQrr / Count;
 	// Сохраняем формулу Qrrtq и делим число на слова до записи во float.
 	Int32U CalcQrr = (((Int64U)Irr * 10 * Trr) >> 1) / 100;
+
+	if(MeasurementMode == MODE_QRR_TQ)
+	{
+		DataTable[REG_RES_TQ] = Tq.Time;
+		DataTable[REG_RES_VD] = Tq.Vd;
+		DataTable[REG_RES_REVVOLT] = (Int16U)Tq.Vr_min;
+	}
 
 	DataTable[REG_RES_QRR] = CalcQrr & 0xFFFF;
 	DataTable[REG_RES_QRR_32B] = CalcQrr >> 16;
@@ -905,15 +1052,10 @@ void LOGIC_Process()
 				break;
 			}
 
-			Int16U Problem = PROBLEM_NONE;
-			if(MeasurementMode == MODE_QRR_ONLY)
-				Problem = LOGIC_CollectQrr();
-			else if(LOGIC_ScopeResult.Problem)
-				Problem = PROBLEM_CALC_NONE + LOGIC_ScopeResult.Problem;
-
+			Int16U Problem = LOGIC_CollectQrr();
 			if(Problem)
 			{
-				if(MeasurementMode == MODE_QRR_ONLY && DataTable[REG_PULSES_COUNTER])
+				if(DataTable[REG_PULSES_COUNTER])
 					LOGIC_SaveQrrResults();
 				CONTROL_FinishedWithProblem(Problem);
 				break;
@@ -927,7 +1069,18 @@ void LOGIC_Process()
 						LOGIC_ScopeResult.Vd <= (Int32U)CROVU_Voltage * VD_HYST_MIN / 100;
 
 			++DataTable[REG_PULSES_COUNTER];
-			if(--PulsesRemain)
+			--PulsesRemain;
+			if(MeasurementMode == MODE_QRR_TQ && !MeasurementSinglePulse && !LOGIC_ExtDeviceState.SCOPE.Emulate)
+				Problem = LOGIC_ContinueTqSearch(LOGIC_ScopeResult.DeviceTriggered);
+
+			if(Problem)
+			{
+				LOGIC_SaveQrrResults();
+				CONTROL_FinishedWithProblem(Problem);
+				break;
+			}
+
+			if(PulsesRemain)
 			{
 				Int32U Pause = UNIT_PULSE_TO_PULSE_FAST;
 				if(MeasurementMode == MODE_QRR_TQ && LOGIC_ScopeResult.DeviceTriggered)
@@ -938,8 +1091,7 @@ void LOGIC_Process()
 			}
 			else
 			{
-				if(MeasurementMode == MODE_QRR_ONLY)
-					LOGIC_SaveQrrResults();
+				LOGIC_SaveQrrResults();
 				LOGIC_StopPulse();
 				LOGIC_State = LS_None;
 				DataTable[REG_OP_RESULT] = OPRESULT_OK;
