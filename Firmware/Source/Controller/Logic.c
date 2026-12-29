@@ -5,6 +5,7 @@
 #include "DeviceProfile.h"
 #include "BCCIMHighLevel.h"
 #include "Global.h"
+#include "LowLevel.h"
 
 volatile ExternalDeviceState LOGIC_ExtDeviceState;
 volatile DeviceSubState LOGIC_StateRealTime = LSRT_None;
@@ -15,21 +16,220 @@ static DRCUConfig DRCUSettings;
 static Int16U MeasurementMode, CROVU_Voltage, CROVU_VoltageRate, FCROVU_IShortCircuit;
 static Boolean CROVU_StartConfig;
 
+static volatile Int16U PulseProblem;
+static Int16U DriverOffTicks, PlateTicks, ReverseStopTicks;
+static Int16U CROVU_TrigTime, FCROVU_TrigOffset;
+static bool TqFastThyristor;
+static Int32U TimeReverseStart, TimeReverseStop, TimeBeforeDataRead;
+
 LogicState LOGIC_GetState(void)
 {
 	return LOGIC_State;
 }
 // ----------------------------------------
 
+static Int16U LOGIC_FindFCROVUTrigOffset(Int16U RiseRate)
+{
+	switch(RiseRate)
+	{
+		case 200:
+			return DataTable[REG_FCROVU_TOFFS_20];
+
+		case 500:
+			return DataTable[REG_FCROVU_TOFFS_50];
+
+		case 1000:
+			return DataTable[REG_FCROVU_TOFFS_100];
+
+		case 2000:
+			return DataTable[REG_FCROVU_TOFFS_200];
+
+		default:
+			return DataTable[REG_FCROVU_TOFFS_20];
+	}
+}
+// ----------------------------------------
+
+
+void LOGIC_StopPulse()
+{
+	LOGIC_StateRealTime = LSRT_None;
+	LL_ResetOutputs();
+}
+// ----------------------------------------
+
+void LOGIC_SafetyProblem()
+{
+	if(LOGIC_StateRealTime != LSRT_None || CONTROL_State == DS_InProcess)
+		PulseProblem = PROBLEM_SAFETY;
+	LOGIC_StopPulse();
+}
+// ----------------------------------------
+
+static void LOGIC_StartDriver()
+{
+	LL_DUT_Control(true);
+	LOGIC_RealTimeCounter = 0;
+	LOGIC_StateRealTime = LSRT_DirectPulseStart;
+}
+// ----------------------------------------
+
+// TrigTime задаёт момент включения CROVU от начала обратного импульса.
+bool LOGIC_GenerateSyncSequence(Int16U TrigTime, bool TimeX10)
+{
+	if(LOGIC_StateRealTime != LSRT_WaitForConfig || CONTROL_State != DS_InProcess)
+		return false;
+
+	Int16U RiseRate = DataTable[REG_DCU_I_RISE_RATE];
+	Int16U VoltageRate = DataTable[REG_OSV_RATE];
+	Int16U GateDelay = DataTable[REG_GATE_DRV_TURNON_DELAY];
+	if(!RiseRate || !VoltageRate || MeasurementMode == MODE_DVDT_ONLY)
+		return false;
+
+	Int16U DriverOffUs = DRCUSettings.Current / RiseRate / 2;
+	if(DriverOffUs < DC_DRIVER_OFF_DELAY_MIN)
+		DriverOffUs = DC_DRIVER_OFF_DELAY_MIN;
+	DriverOffTicks = DriverOffUs / TIMER4_uS;
+
+	// В Qrrtq из длительности полки в мкс вычитается именно число тактов драйвера.
+	Int16U Width = DataTable[REG_DCU_PULSE_WIDTH];
+	Int16U SubtractUs = DC_TIME_DRU + DriverOffTicks;
+	PlateTicks = Width > SubtractUs ? (Width - SubtractUs) / TIMER4_uS : 0;
+	ReverseStopTicks = (CROVU_Voltage / VoltageRate + PRE_PROBE_TIME_US_CROVU) / TIMER4_uS
+			+ OSV_ON_TIME / TIMER4_uS;
+	CROVU_TrigTime = TrigTime;
+	TqFastThyristor = TimeX10;
+	// Сумма двух интервалов Qrrtq до и после переключения CSU_SYNC.
+	FCROVU_TrigOffset = 2 * LOGIC_FindFCROVUTrigOffset(CROVU_VoltageRate);
+
+	Int32U Mask = __get_PRIMASK();
+	__disable_irq();
+	if(CONTROL_State != DS_InProcess || LOGIC_State != LS_None || LOGIC_StateRealTime != LSRT_WaitForConfig ||
+			PulseProblem || !LL_GetSafetyState())
+	{
+		__set_PRIMASK(Mask);
+		return false;
+	}
+
+	LL_DCU_Sync(true);
+	if(GateDelay)
+	{
+		LOGIC_StateRealTime = LSRT_GateDelay;
+		LL_SetEventDelay(GateDelay, false);
+	}
+	else
+		LOGIC_StartDriver();
+	__set_PRIMASK(Mask);
+	return true;
+}
+// ----------------------------------------
+
+void LOGIC_PreciseEvent()
+{
+	if(!LL_GetSafetyState())
+	{
+		LOGIC_SafetyProblem();
+		return;
+	}
+
+	switch(LOGIC_StateRealTime)
+	{
+		case LSRT_GateDelay:
+			LOGIC_StartDriver();
+			return;
+
+		case LSRT_ReversePulseStart:
+			LL_RCU_Sync(false);
+			LL_DCU_Sync(true);
+			LL_CROVU_Sync(true);
+			if(FCROVU_TrigOffset)
+			{
+				LOGIC_StateRealTime = LSRT_WaitFCROVU;
+				LL_SetEventDelay(FCROVU_TrigOffset, true);
+				return;
+			}
+			/* fall through */
+		case LSRT_WaitFCROVU:
+			LL_FCROVU_Sync(true);
+			LOGIC_StateRealTime = LSRT_ReversePulseStart;
+			break;
+
+		default:
+			break;
+	}
+	LL_StopPreciseEvent();
+}
+// ----------------------------------------
+
 void LOGIC_RealTime()
 {
-	if(LOGIC_StateRealTime != LSRT_None && LOGIC_StateRealTime != LSRT_WaitForConfig)
-		++LOGIC_RealTimeCounter;
+	if(LOGIC_StateRealTime != LSRT_DirectPulseStart && LOGIC_StateRealTime != LSRT_DirectPulseReady &&
+			LOGIC_StateRealTime != LSRT_ReversePulseStart && LOGIC_StateRealTime != LSRT_ReadDataPause)
+		return;
+
+	if(!LL_GetSafetyState())
+	{
+		LOGIC_SafetyProblem();
+		return;
+	}
+
+	if(LOGIC_StateRealTime == LSRT_DirectPulseStart)
+	{
+		if(LL_DCUReady() || LOGIC_ExtDeviceState.DCU.Emulate)
+		{
+			TimeReverseStart = LOGIC_RealTimeCounter + PlateTicks;
+			LOGIC_StateRealTime = LSRT_DirectPulseReady;
+		}
+		else if(LOGIC_RealTimeCounter > DC_READY_TIMEOUT_DELAY / TIMER4_uS)
+		{
+			PulseProblem = PROBLEM_NO_DIRECT_CURRENT;
+			LOGIC_StopPulse();
+			return;
+		}
+	}
+
+	if(LOGIC_RealTimeCounter == DriverOffTicks)
+		LL_DUT_Control(false);
+
+	if(LOGIC_StateRealTime == LSRT_DirectPulseReady && LOGIC_RealTimeCounter > TimeReverseStart)
+	{
+		LL_RCU_Sync(true);
+		LL_SyncScope(true);
+		LL_DUT_Control(false);
+		LL_DCU_Sync(false);
+		TimeReverseStop = LOGIC_RealTimeCounter + ReverseStopTicks;
+		LOGIC_StateRealTime = LSRT_ReversePulseStart;
+		if(!LL_StartPreciseEvent(CROVU_TrigTime, TqFastThyristor))
+		{
+			LOGIC_SafetyProblem();
+			return;
+		}
+		if(!CROVU_TrigTime)
+			LOGIC_PreciseEvent();
+	}
+
+	if(LOGIC_StateRealTime == LSRT_ReversePulseStart && LOGIC_RealTimeCounter >= TimeReverseStop)
+	{
+		DataTable[REG_DBG2] = TimeReverseStop;
+		LL_CROVU_Sync(false);
+		LL_FCROVU_Sync(false);
+		LL_SyncScope(false);
+		LL_DCU_Sync(false);
+		LL_RCU_Sync(false);
+		TimeBeforeDataRead = LOGIC_RealTimeCounter + RT_DATA_READ_DELAY / TIMER4_uS;
+		LOGIC_StateRealTime = LSRT_ReadDataPause;
+	}
+
+	if(LOGIC_StateRealTime == LSRT_ReadDataPause && LOGIC_RealTimeCounter >= TimeBeforeDataRead)
+		LOGIC_StateRealTime = LSRT_ReadDataReady;
+
+	++LOGIC_RealTimeCounter;
 }
 // ----------------------------------------
 
 void LOGIC_ResetState()
 {
+	PulseProblem = PROBLEM_NONE;
 	LOGIC_StateRealTime = LSRT_None;
 	LOGIC_RealTimeCounter = 0;
 	LOGIC_State = LS_None;
@@ -64,6 +264,7 @@ void LOGIC_PowerOnPrepare()
 
 void LOGIC_ConfigurePrepare()
 {
+	LOGIC_StateRealTime = LSRT_WaitForConfig;
 	LOGIC_CacheVariables();
 	MeasurementMode = DataTable[REG_MODE];
 	CROVU_Voltage = DataTable[REG_OFF_STATE_VOLTAGE];
@@ -157,6 +358,15 @@ static Boolean LOGIC_ScopeCall(Int16U Action)
 
 void LOGIC_Process()
 {
+	if(PulseProblem)
+	{
+		Int16U Problem = PulseProblem;
+		PulseProblem = PROBLEM_NONE;
+		if(CONTROL_State == DS_InProcess)
+			CONTROL_FinishedWithProblem(Problem);
+		return;
+	}
+
 	if(LOGIC_State == LS_None || LOGIC_State == LS_Error || LOGIC_State == LS_WaitCommutation)
 		return;
 

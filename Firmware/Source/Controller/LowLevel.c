@@ -5,7 +5,7 @@
 #include "Board.h"
 #include "SysConfig.h"
 
-static volatile bool PreciseEventActive = false;
+static volatile bool PeriodicTimersPaused = false;
 
 // Functions
 //
@@ -29,15 +29,51 @@ void LL_ResetOutputs()
 }
 //------------------------------------
 
-// Задержка в мкс, для быстрого тиристора (TimeX10) в десятых долях мкс.
-bool LL_StartPreciseEvent(Int16U Delay, bool TimeX10)
+void LL_DCU_Sync(bool State)
 {
-	if(!Delay || PreciseEventActive)
-		return false;
+	GPIO_SetState(GPIO_SDC_SYNC, State);
+}
+//------------------------------------
 
+void LL_RCU_Sync(bool State)
+{
+	GPIO_SetState(GPIO_SRC1_SYNC, State);
+}
+//------------------------------------
+
+void LL_DUT_Control(bool State)
+{
+	GPIO_SetState(GPIO_DUT_CTRL, State);
+	GPIO_SetState(GPIO_DUT_SW, State);
+}
+//------------------------------------
+
+void LL_CROVU_Sync(bool State)
+{
+	GPIO_SetState(GPIO_CROVU_SYNC, State);
+}
+//------------------------------------
+
+void LL_FCROVU_Sync(bool State)
+{
+	GPIO_SetState(GPIO_FCROVU_SYNC, State);
+}
+//------------------------------------
+
+// TIM2 работает в однократном режиме. Задержка в мкс или в десятых долях мкс.
+void LL_SetEventDelay(Int16U Delay, bool TimeX10)
+{
 	const Int32U TicksPerUnit = TimeX10 ? SYSCLK / 10000000U : SYSCLK / 1000000U;
 	TIM2->ARR = Delay * TicksPerUnit - 1U;
 	TIM_Reset(TIM2);
+	TIM_Start(TIM2);
+}
+//------------------------------------
+
+bool LL_StartPreciseEvent(Int16U Delay, bool TimeX10)
+{
+	if(PeriodicTimersPaused)
+		return false;
 
 	// Не допускать отмены события между остановкой периодических таймеров и пуском TIM2.
 	Int32U Mask = __get_PRIMASK();
@@ -55,8 +91,9 @@ bool LL_StartPreciseEvent(Int16U Delay, bool TimeX10)
 	NVIC_ClearPendingIRQ(TIM3_IRQn);
 	NVIC_ClearPendingIRQ(TIM4_IRQn);
 
-	PreciseEventActive = true;
-	TIM_Start(TIM2);
+	PeriodicTimersPaused = true;
+	if(Delay)
+		LL_SetEventDelay(Delay, TimeX10);
 	__set_PRIMASK(Mask);
 	return true;
 }
@@ -64,21 +101,17 @@ bool LL_StartPreciseEvent(Int16U Delay, bool TimeX10)
 
 void LL_StopPreciseEvent()
 {
-	if(!PreciseEventActive)
-		return;
-
 	Int32U Mask = __get_PRIMASK();
 	__disable_irq();
-	// За время до блокировки событие могло завершиться в TIM2 или отмениться по SFTY.
-	if(!PreciseEventActive)
+	TIM_Stop(TIM2);
+	TIM_StatusClear(TIM2);
+	NVIC_ClearPendingIRQ(TIM2_IRQn);
+	if(!PeriodicTimersPaused)
 	{
 		__set_PRIMASK(Mask);
 		return;
 	}
-	TIM_Stop(TIM2);
-	TIM_StatusClear(TIM2);
-	NVIC_ClearPendingIRQ(TIM2_IRQn);
-	PreciseEventActive = false;
+	PeriodicTimersPaused = false;
 
 	// Как в Qrrtq, продолжить с полных периодов без пересчёта пропущенных тиков.
 	TIM_Reset(TIM3);

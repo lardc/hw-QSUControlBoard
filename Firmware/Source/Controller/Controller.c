@@ -118,7 +118,7 @@ void CONTROL_ResetData()
 
 void CONTROL_ResetHardware()
 {
-	LL_ResetOutputs();
+	LOGIC_StopPulse();
 	CONTROL_SyncTimeoutEvent = false;
 	CONTROL_OscTurnOnEvent = false;
 }
@@ -242,6 +242,7 @@ bool CONTROL_IsSafetyEvent()
 
 void CONTROL_FinishedWithProblem(Int16U Problem)
 {
+	LOGIC_ResetState();
 	DataTable[REG_OP_RESULT] = OPRESULT_FAIL;
 	DataTable[REG_PROBLEM] = Problem;
 	Diagnostic = false;

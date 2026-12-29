@@ -11,7 +11,7 @@
 void EXTI3_IRQHandler()
 {
 	EXTI->PR = 1UL << EXTI_SFTY.Channel;
-	LL_ResetOutputs();
+	LOGIC_SafetyProblem();
 }
 //-----------------------------------------
 
@@ -53,7 +53,7 @@ void TIM2_IRQHandler()
 	if(TIM_StatusCheck(TIM2))
 	{
 		TIM_StatusClear(TIM2);
-		LL_StopPreciseEvent();
+		LOGIC_PreciseEvent();
 	}
 }
 //-----------------------------------------

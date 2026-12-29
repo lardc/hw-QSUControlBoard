@@ -48,7 +48,10 @@ typedef enum __DeviceSubState
 	LSRT_DirectPulseStart		= 2,
 	LSRT_DirectPulseReady		= 3,
 	LSRT_ReversePulseStart		= 4,
-	LSRT_ReadDataPause			= 5
+	LSRT_ReadDataPause			= 5,
+	LSRT_GateDelay,
+	LSRT_WaitFCROVU,
+	LSRT_ReadDataReady
 } DeviceSubState;
 
 typedef struct __DeviceStateEntity
@@ -78,5 +81,9 @@ void LOGIC_ConfigurePrepare();
 void LOGIC_PowerOffPrepare();
 void LOGIC_Process();
 void LOGIC_RealTime();
+bool LOGIC_GenerateSyncSequence(Int16U TrigTime, bool TimeX10);
+void LOGIC_PreciseEvent();
+void LOGIC_StopPulse();
+void LOGIC_SafetyProblem();
 
 #endif // __LOGIC_H

@@ -21,6 +21,14 @@
 #define VALUES_x_SIZE				75				// Размер выходных массивов
 #define VALUES_EXT_INFO_SIZE		300				// Размер массива диагностических и выходных данных
 
+// Временные параметры импульса, мкс
+#define DC_READY_TIMEOUT_DELAY		5000
+#define DC_DRIVER_OFF_DELAY_MIN		200
+#define DC_TIME_DRU					100
+#define PRE_PROBE_TIME_US_CROVU		100
+#define OSV_ON_TIME					200
+#define RT_DATA_READ_DELAY			500000UL
+
 // Временные параметры
 #define TIMEOUT_HL_LOGIC			100000			// Ожидание настройки узлов, мс
 #define TIMEOUT_HL_PRE_CONF_LOGIC	600000			// Ожидание готовности до настройки, мс
