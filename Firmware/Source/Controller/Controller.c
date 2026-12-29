@@ -176,6 +176,33 @@ static Boolean CONTROL_DispatchAction(Int16U ActionID, pInt16U pUserError)
 
 void CONTROL_Idle()
 {
+	if(LOGIC_StateRealTime == LSRT_ReversePulseStart)
+	{
+		// В окне обратного импульса опрашиваем CSU_TRIG до обработки запросов.
+		if(DataTable[REG_RR_STOP_RCU_EN] == 1 && (TIM2->CR1 & TIM_CR1_CEN) &&
+				GPIO_GetState(GPIO_SRC1_SYNC) && GPIO_GetState(GPIO_CSU_TRIG) == CSU_TRIG_ACTIVE_LEVEL)
+		{
+			float Delay = DataTable[REG_RR_STOP_RCU_DELAY];
+			if(Delay >= 0 && Delay <= 50 && Delay == (Int16U)Delay)
+			{
+				if(Delay)
+					DELAY_US((Int16U)Delay);
+
+				// За время задержки TIM2 или SFTY могли завершить импульс.
+				Int32U Mask = __get_PRIMASK();
+				__disable_irq();
+				if(LOGIC_StateRealTime == LSRT_ReversePulseStart && (TIM2->CR1 & TIM_CR1_CEN) &&
+						LL_GetSafetyState() && !(EXTI->PR & (1UL << EXTI_SFTY.Channel)))
+				{
+					LL_RCU_Sync(false);
+					LL_DCU_Sync(true);
+				}
+				__set_PRIMASK(Mask);
+			}
+		}
+		return;
+	}
+
 	// Проверка флага сохранения во Flash память
 	if (RequestSaveToFlash)
 	{

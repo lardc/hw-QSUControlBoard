@@ -21,6 +21,5 @@ void LL_ExtIndication(bool State);
 void LL_ExtIndicationToggle();
 bool LL_GetSafetyState();
 bool LL_DCUReady();
-bool LL_CSU_ITrig();
 
 #endif // __LOWLEVEL_H

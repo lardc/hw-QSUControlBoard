@@ -30,7 +30,7 @@ void INITCFG_ConfigGPIO()
 
 	GPIO_InitInput(GPIO_SFTY, Pull_Down);
 	GPIO_InitInput(GPIO_SDC_READY, NoPull);
-	GPIO_InitInput(GPIO_CSU_ITRIG, Pull_Down);
+	GPIO_InitInput(GPIO_CSU_TRIG, Pull_Down);
 	GPIO_InitInput(GPIO_M_PROT_REL, NoPull);
 
 	InitOutput(GPIO_IND);

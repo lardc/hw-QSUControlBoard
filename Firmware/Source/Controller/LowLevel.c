@@ -151,9 +151,3 @@ bool LL_DCUReady()
 	return GPIO_GetState(GPIO_SDC_READY);
 }
 //------------------------------------
-
-bool LL_CSU_ITrig()
-{
-	return GPIO_GetState(GPIO_CSU_ITRIG) == CSU_ITRIG_ACTIVE_LEVEL;
-}
-//------------------------------------

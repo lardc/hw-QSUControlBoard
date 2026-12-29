@@ -16,10 +16,10 @@
 // Входы
 GPIO_PortPinSettingMacro GPIO_SDC_READY        = {GPIOA, Pin_1};
 GPIO_PortPinSettingMacro GPIO_SFTY             = {GPIOA, Pin_3};
-GPIO_PortPinSettingMacro GPIO_CSU_ITRIG        = {GPIOB, Pin_7};
+GPIO_PortPinSettingMacro GPIO_CSU_TRIG        = {GPIOB, Pin_7};
 GPIO_PortPinSettingMacro GPIO_M_PROT_REL       = {GPIOB, Pin_8};
 EXTI_PortChannelSettingMacro EXTI_SFTY    = {EXTI_PA, EXTI_3};
-#define CSU_ITRIG_ACTIVE_LEVEL true
+#define CSU_TRIG_ACTIVE_LEVEL true
 
 // Выходы
 GPIO_PortPinSettingMacro GPIO_IND              = {GPIOA, Pin_0};
