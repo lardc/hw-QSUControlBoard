@@ -11,7 +11,7 @@
 void EXTI3_IRQHandler()
 {
 	EXTI->PR = 1UL << EXTI_SFTY.Channel;
-	LOGIC_SafetyProblem();
+	CONTROL_SafetyTrip();
 }
 //-----------------------------------------
 

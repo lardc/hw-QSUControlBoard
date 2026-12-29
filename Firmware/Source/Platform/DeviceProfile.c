@@ -176,7 +176,7 @@ static Boolean DEVPROFILE_ValidateFloat(Int16U Address, float Data, float* LowLi
 
 		return TRUE;
 	}
-	if(CONTROL_State == DS_InProcess)
+	if(CONTROL_State == DS_InProcess || CONTROL_State == DS_PowerOn)
 		return FALSE;
 
 	return Data >= Constraint[Address].Min && Data <= Constraint[Address].Max
@@ -188,10 +188,13 @@ static Boolean DEVPROFILE_DispatchAction(Int16U ActionID, pInt16U UserError)
 {
 	static Int32U MemoryPointer = FLASH_DIAG_START_ADDR;
 
-	// Диагностическую запись и стирание проверим отдельно на этапе 10.
+	// Передача JSON и данных Flash переиспользует буферы результатов.
+	Boolean OperationActive = CONTROL_State == DS_PowerOn || CONTROL_State == DS_InProcess;
 	if(ActionID == ACT_FLASH_DIAG_SAVE || ActionID == ACT_FLASH_DIAG_ERASE ||
-		((*MaskChangesFlag || CONTROL_State == DS_InProcess) && (ActionID == ACT_SAVE_TO_ROM ||
-			ActionID == ACT_RESTORE_FROM_ROM || ActionID == ACT_RESET_TO_DEFAULT)))
+		((*MaskChangesFlag || OperationActive) && (ActionID == ACT_SAVE_TO_ROM ||
+			ActionID == ACT_RESTORE_FROM_ROM || ActionID == ACT_RESET_TO_DEFAULT)) ||
+		(OperationActive && (ActionID == ACT_BOOT_LOADER_REQUEST || ActionID == ACT_FLASH_DIAG_TO_EP ||
+			ActionID == ACT_JSON_TO_EP)))
 	{
 		*UserError = ERR_OPERATION_BLOCKED;
 		return TRUE;
@@ -212,6 +215,7 @@ static Boolean DEVPROFILE_DispatchAction(Int16U ActionID, pInt16U UserError)
 			break;
 
 		case ACT_BOOT_LOADER_REQUEST:
+			CONTROL_ResetHardware();
 			BOOT_LOADER_VARIABLE = BOOT_LOADER_REQUEST;
 			break;
 

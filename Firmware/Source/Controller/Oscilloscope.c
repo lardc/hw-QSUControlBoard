@@ -5,7 +5,6 @@
 #include "DataTable.h"
 #include "DeviceProfile.h"
 #include "Global.h"
-#include "LowLevel.h"
 
 static Boolean PlotTransferCancelled;
 
@@ -64,6 +63,9 @@ Boolean OSC_Configure(Int16U Mode, Int16U CurrentScale, Int16U SamplingTime)
 			return FALSE;
 		}
 	}
+	if(CONTROL_IsSafetyEvent())
+		return FALSE;
+
 	return OSC_Call(ACT_SCOPE_START_TEST, FALSE);
 }
 // ----------------------------------------
@@ -126,7 +128,7 @@ Boolean OSC_ReadResults(ScopeResult *Result)
 static Boolean OSC_ServicePlotTransfer()
 {
 	DEVPROFILE_ProcessRequestsBCCI();
-	PlotTransferCancelled = CONTROL_State != DS_InProcess || !LL_GetSafetyState();
+	PlotTransferCancelled = CONTROL_State != DS_InProcess || CONTROL_IsSafetyEvent();
 	return !PlotTransferCancelled;
 }
 // ----------------------------------------
@@ -136,7 +138,7 @@ Boolean OSC_ReadPlot(Int16U Endpoint, pInt16U Data, Int16U Size, pInt16U Count)
 	PlotTransferCancelled = FALSE;
 	Int16U Error = SCCIM_ReadArray16Callback(&DEVICE_RS232_Master_Interface, NODEID_SCCI_SCOPE,
 			Endpoint, Size, Data, Count, &OSC_ServicePlotTransfer);
-	if(Error && !PlotTransferCancelled && CONTROL_State == DS_InProcess && LL_GetSafetyState())
+	if(Error && !PlotTransferCancelled && CONTROL_State == DS_InProcess && !CONTROL_IsSafetyEvent())
 		OSC_ReportError(Error, FUNCTION_READ_BLOCK, Endpoint, FAULT_PROTOCOL);
 	return Error == ERR_NO_ERROR;
 }

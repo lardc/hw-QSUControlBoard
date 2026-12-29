@@ -96,6 +96,5 @@ void LOGIC_RealTime();
 bool LOGIC_GenerateSyncSequence(Int16U TrigTime, bool TimeX10);
 void LOGIC_PreciseEvent();
 void LOGIC_StopPulse();
-void LOGIC_SafetyProblem();
 
 #endif // __LOGIC_H

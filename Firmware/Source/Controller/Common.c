@@ -50,19 +50,19 @@ void CMN_NodePowerOn(Int16U NodeIDReg, volatile DeviceStateEntity *DevEntity,
 		switch(DevEntity->State)
 		{
 			case CDS_None:
-				if(BHL_Call(DataTable[NodeIDReg], COMM_ACT_ENABLE_POWER))
+				if(!CONTROL_IsSafetyEvent() && BHL_Call(DataTable[NodeIDReg], COMM_ACT_ENABLE_POWER))
 					*CurrentLogicState = NextLogicState;
 				break;
 
 			case CDS_Ready:
 				if(BHL_Call(DataTable[NodeIDReg], COMM_ACT_DISABLE_POWER))
-					if(BHL_Call(DataTable[NodeIDReg], COMM_ACT_ENABLE_POWER))
+					if(!CONTROL_IsSafetyEvent() && BHL_Call(DataTable[NodeIDReg], COMM_ACT_ENABLE_POWER))
 						*CurrentLogicState = NextLogicState;
 				break;
 
 			case CDS_Fault:
 				if(BHL_Call(DataTable[NodeIDReg], COMM_ACT_FAULT_CLEAR))
-					if(BHL_Call(DataTable[NodeIDReg], COMM_ACT_ENABLE_POWER))
+					if(!CONTROL_IsSafetyEvent() && BHL_Call(DataTable[NodeIDReg], COMM_ACT_ENABLE_POWER))
 						*CurrentLogicState = NextLogicState;
 				break;
 

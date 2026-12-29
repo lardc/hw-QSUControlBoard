@@ -22,8 +22,9 @@ typedef void (*FUNC_AsyncDelegate)();
 
 
 // Variables
-DeviceState CONTROL_State = DS_None;
+volatile DeviceState CONTROL_State = DS_None;
 static Boolean CycleActive = false;
+static volatile Boolean SafetyTripPending = false;
 SubState SUB_State = SS_None;
 bool IsImpulse = false;
 bool Diagnostic = false;
@@ -42,7 +43,6 @@ void CONTROL_SetDeviceState(DeviceState NewState, SubState NewSubState);
 void CONTROL_ResetToDefaults();
 void CONTROL_ResetHardware();
 void CONTROL_WatchDogUpdate();
-bool CONTROL_IsSafetyEvent();
 void CONTROL_InitStoragePointers();
 void CONTROL_InitJSONPointers();
 
@@ -107,9 +107,9 @@ void CONTROL_Init()
 
 void CONTROL_ResetToDefaults()
 {
+	CONTROL_ResetHardware();
 	LOGIC_ResetState();
 	CONTROL_ResetData();
-	CONTROL_ResetHardware();
 	CONTROL_SetDeviceState(DS_None, SS_None);
 }
 //-----------------------------------------------
@@ -150,33 +150,91 @@ void CONTROL_ResetHardware()
 }
 //-----------------------------------------------
 
+static Boolean CONTROL_CheckNodeAddresses()
+{
+	const Int16U Emulate[] = {REG_EMULATE_CROVU, REG_EMULATE_FCROVU, REG_EMULATE_DCU, REG_EMULATE_RCU};
+	const Int16U Address[] = {REG_CROVU_NODE_ID, REG_FCROVU_NODE_ID, REG_DCU_NODE_ID, REG_RCU_NODE_ID};
+	const Int16U MaxAddress = CAN_SLAVE_NID_MASK >> CAN_SLAVE_NID_MPY;
+
+	for(Int16U i = 0; i < sizeof(Address) / sizeof(Address[0]); ++i)
+	{
+		float Emulation = DataTable[Emulate[i]];
+		if(Emulation == 1)
+			continue;
+
+		float NodeID = DataTable[Address[i]];
+		if(Emulation != 0 || !(NodeID >= 0 && NodeID <= MaxAddress && NodeID == (Int16U)NodeID))
+			return FALSE;
+	}
+
+	return DataTable[REG_EMULATE_SCOPE] == 0 || DataTable[REG_EMULATE_SCOPE] == 1;
+}
+//-----------------------------------------------
+
 static Boolean CONTROL_DispatchAction(Int16U ActionID, pInt16U pUserError)
 {
 	*pUserError = ERR_NONE;
 	
 	switch (ActionID)
 	{
-		// Команды силового цикла подключаются при проверке блокировок QSU.
 		case ACT_ENABLE_POWER:
-		case ACT_START:
-		case ACT_SINGLE_START:
-		case ACT_COMMUTATION_FORCED_ON:
-			*pUserError = ERR_OPERATION_BLOCKED;
+			if(CONTROL_IsSafetyEvent() || BOOT_LOADER_VARIABLE == BOOT_LOADER_REQUEST ||
+					!CONTROL_CheckNodeAddresses())
+				*pUserError = ERR_OPERATION_BLOCKED;
+			else if(CONTROL_State == DS_None && LOGIC_GetState() == LS_None)
+			{
+				CONTROL_SetDeviceState(DS_PowerOn, SS_None);
+				LOGIC_PowerOnPrepare();
+			}
+			else if(CONTROL_State != DS_PowerOn && CONTROL_State != DS_Ready)
+				*pUserError = ERR_OPERATION_BLOCKED;
 			break;
 
-		case ACT_DISABLE_POWER:
-			if(CONTROL_State == DS_InProcess)
+		case ACT_START:
+		case ACT_SINGLE_START:
+		{
+			if(CONTROL_State != DS_Ready)
 			{
 				*pUserError = ERR_DEVICE_NOT_READY;
 				break;
 			}
+			if(CONTROL_IsSafetyEvent() || BOOT_LOADER_VARIABLE == BOOT_LOADER_REQUEST ||
+					!CONTROL_CheckNodeAddresses())
+			{
+				*pUserError = ERR_OPERATION_BLOCKED;
+				break;
+			}
 
-			CONTROL_ResetHardware();
+			Boolean Started = FALSE;
+			Boolean SinglePulse = ActionID == ACT_SINGLE_START;
+			float Mode = DataTable[REG_MODE];
+			if(Mode == MODE_QRR_ONLY)
+				Started = LOGIC_StartQrr(SinglePulse);
+			else if(Mode == MODE_QRR_TQ)
+				Started = LOGIC_StartQrrTq(SinglePulse);
+			else if(Mode == MODE_DVDT_ONLY)
+				Started = LOGIC_StartMeasurement(1, 0, FALSE);
+
+			if(!Started)
+				*pUserError = ERR_OPERATION_BLOCKED;
+			break;
+		}
+
+		case ACT_COMMUTATION_FORCED_ON:
+		case ACT_COMMUTATION_FORCED_OFF:
+			*pUserError = ERR_OPERATION_BLOCKED;
+			break;
+
+		case ACT_DISABLE_POWER:
 			if(CONTROL_State == DS_Ready || CONTROL_State == DS_PowerOn)
 			{
+				CONTROL_ResetHardware();
+				LOGIC_ResetState();
 				CONTROL_SetDeviceState(DS_None, SS_None);
 				LOGIC_PowerOffPrepare();
 			}
+			else if(CONTROL_State != DS_None)
+				*pUserError = ERR_DEVICE_NOT_READY;
 			break;
 
 		case ACT_CLR_FAULT:
@@ -192,8 +250,8 @@ static Boolean CONTROL_DispatchAction(Int16U ActionID, pInt16U pUserError)
 			break;
 			
 		case ACT_STOP:
-			if(CONTROL_State == DS_InProcess)
-				CONTROL_FinishedWithProblem(PROBLEM_MANUAL_STOP);
+			if(CONTROL_State == DS_InProcess || CONTROL_State == DS_PowerOn)
+				CONTROL_FinishedWithProblem(CONTROL_IsSafetyEvent() ? PROBLEM_SAFETY : PROBLEM_MANUAL_STOP);
 			else
 				CONTROL_ResetHardware();
 			break;
@@ -208,6 +266,9 @@ static Boolean CONTROL_DispatchAction(Int16U ActionID, pInt16U pUserError)
 
 void CONTROL_Idle()
 {
+	if(BOOT_LOADER_VARIABLE == BOOT_LOADER_REQUEST)
+		return;
+
 	if(LOGIC_StateRealTime == LSRT_ReversePulseStart)
 	{
 		// В окне обратного импульса опрашиваем CSU_TRIG до обработки запросов.
@@ -224,7 +285,7 @@ void CONTROL_Idle()
 				Int32U Mask = __get_PRIMASK();
 				__disable_irq();
 				if(LOGIC_StateRealTime == LSRT_ReversePulseStart && (TIM2->CR1 & TIM_CR1_CEN) &&
-						LL_GetSafetyState() && !(EXTI->PR & (1UL << EXTI_SFTY.Channel)))
+						!CONTROL_IsSafetyEvent())
 				{
 					LL_RCU_Sync(false);
 					LL_DCU_Sync(true);
@@ -244,13 +305,18 @@ void CONTROL_Idle()
 
 	// Обработка мастер-запросов по интерфейсу
 	DEVPROFILE_ProcessRequests();
+	if(BOOT_LOADER_VARIABLE == BOOT_LOADER_REQUEST)
+		return;
 	
 	// Обработка сигнала безопасности
 	CONTROL_SafetyProcess();
 
 	LOGIC_Process();
+	if(CONTROL_State == DS_PowerOn || CONTROL_State == DS_InProcess)
+		CONTROL_SafetyProcess();
+
 	DataTable[REG_LOGIC_STATE] = LOGIC_GetState();
-	if(CONTROL_State == DS_PowerOn && LOGIC_GetState() == LS_None)
+	if(CONTROL_State == DS_PowerOn && LOGIC_GetState() == LS_None && !CONTROL_IsSafetyEvent())
 		CONTROL_SetDeviceState(DS_Ready, SS_None);
 
 	CONTROL_WatchDogUpdate();
@@ -259,7 +325,11 @@ void CONTROL_Idle()
 
 void CONTROL_SwitchToFault(Int16U Reason)
 {
+	Boolean InterruptedBySafety = (CONTROL_State == DS_InProcess || CONTROL_State == DS_PowerOn) &&
+			CONTROL_IsSafetyEvent();
 	CONTROL_ResetToDefaults();
+	if(InterruptedBySafety)
+		DataTable[REG_PROBLEM] = PROBLEM_SAFETY;
 
 	if(Reason == FAULT_PROTOCOL)
 	{
@@ -295,30 +365,46 @@ void CONTROL_WatchDogUpdate()
 
 bool CONTROL_IsSafetyEvent()
 {
-	return !LL_GetSafetyState();
+	return SafetyTripPending || !LL_GetSafetyState() || (EXTI->PR & (1UL << EXTI_SFTY.Channel));
+}
+//-----------------------------------------------
+
+void CONTROL_SafetyTrip()
+{
+	SafetyTripPending = true;
+	LOGIC_StopPulse();
 }
 //-----------------------------------------------
 
 void CONTROL_FinishedWithProblem(Int16U Problem)
 {
+	Boolean PowerOn = CONTROL_State == DS_PowerOn;
+	CONTROL_ResetHardware();
 	LOGIC_ResetState();
 	DataTable[REG_OP_RESULT] = OPRESULT_FAIL;
 	DataTable[REG_PROBLEM] = Problem;
 	Diagnostic = false;
-	CONTROL_ResetHardware();
-	CONTROL_SetDeviceState(DS_Ready, SS_None);
+
+	if(PowerOn)
+	{
+		CONTROL_SetDeviceState(DS_None, SS_None);
+		LOGIC_PowerOffPrepare();
+	}
+	else
+		CONTROL_SetDeviceState(DS_Ready, SS_None);
 }
 //-----------------------------------------------
 
 void CONTROL_SafetyProcess()
 {
-	if(CONTROL_IsSafetyEvent())
-	{
-		if(CONTROL_State == DS_InProcess)
-			CONTROL_FinishedWithProblem(PROBLEM_SAFETY);
-		else
-			CONTROL_ResetHardware();
-	}
+	if(!CONTROL_IsSafetyEvent())
+		return;
+
+	SafetyTripPending = false;
+	if(CONTROL_State == DS_InProcess || CONTROL_State == DS_PowerOn)
+		CONTROL_FinishedWithProblem(PROBLEM_SAFETY);
+	else
+		CONTROL_ResetHardware();
 }
 // ----------------------------------------
 

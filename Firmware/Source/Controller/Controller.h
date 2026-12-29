@@ -48,7 +48,7 @@ typedef enum __SubState
 } SubState;
 
 // Variables
-extern DeviceState CONTROL_State;
+extern volatile DeviceState CONTROL_State;
 extern volatile Int64U CONTROL_TimeCounter;
 extern volatile Int64U CONTROL_Timeout;
 extern volatile Int16U CONTROL_ExtInfoCounter;
@@ -63,6 +63,8 @@ void CONTROL_Idle();
 void CONTROL_SwitchToFault(Int16U Reason);
 void CONTROL_FinishedWithProblem(Int16U Problem);
 void CONTROL_SafetyProcess();
+void CONTROL_SafetyTrip();
+bool CONTROL_IsSafetyEvent();
 void CONTROL_HandleExternalLamp(bool IsImpulse);
 void CONTROL_InitJSONPointers();
 void CONTROL_InitStoragePointers();

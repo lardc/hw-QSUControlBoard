@@ -6,7 +6,6 @@
 #include "Global.h"
 #include "LowLevel.h"
 #include "MemBuffers.h"
-#include "Board.h"
 #include "Oscilloscope.h"
 #include "Constraints.h"
 
@@ -111,14 +110,6 @@ void LOGIC_StopPulse()
 }
 // ----------------------------------------
 
-void LOGIC_SafetyProblem()
-{
-	if(LOGIC_StateRealTime != LSRT_None || CONTROL_State == DS_InProcess)
-		PulseProblem = PROBLEM_SAFETY;
-	LOGIC_StopPulse();
-}
-// ----------------------------------------
-
 static void LOGIC_StartDriver()
 {
 	LL_DUT_Control(true);
@@ -158,7 +149,7 @@ bool LOGIC_GenerateSyncSequence(Int16U TrigTime, bool TimeX10)
 	Int32U Mask = __get_PRIMASK();
 	__disable_irq();
 	if(CONTROL_State != DS_InProcess || LOGIC_State != LS_None || LOGIC_StateRealTime != LSRT_WaitForConfig ||
-			PulseProblem || !LL_GetSafetyState())
+			PulseProblem || CONTROL_IsSafetyEvent())
 	{
 		__set_PRIMASK(Mask);
 		return false;
@@ -179,9 +170,15 @@ bool LOGIC_GenerateSyncSequence(Int16U TrigTime, bool TimeX10)
 
 void LOGIC_PreciseEvent()
 {
-	if(!LL_GetSafetyState())
+	if(CONTROL_State != DS_InProcess)
 	{
-		LOGIC_SafetyProblem();
+		LL_StopPreciseEvent();
+		return;
+	}
+
+	if(CONTROL_IsSafetyEvent())
+	{
+		CONTROL_SafetyTrip();
 		return;
 	}
 
@@ -226,13 +223,16 @@ void LOGIC_PreciseEvent()
 
 void LOGIC_RealTime()
 {
+	if(CONTROL_State != DS_InProcess)
+		return;
+
 	if(LOGIC_StateRealTime != LSRT_DirectPulseStart && LOGIC_StateRealTime != LSRT_DirectPulseReady &&
 			LOGIC_StateRealTime != LSRT_ReversePulseStart && LOGIC_StateRealTime != LSRT_ReadDataPause)
 		return;
 
-	if(!LL_GetSafetyState())
+	if(CONTROL_IsSafetyEvent())
 	{
-		LOGIC_SafetyProblem();
+		CONTROL_SafetyTrip();
 		return;
 	}
 
@@ -264,7 +264,7 @@ void LOGIC_RealTime()
 		LOGIC_StateRealTime = LSRT_ReversePulseStart;
 		if(!LL_StartPreciseEvent(CROVU_TrigTime, TqFastThyristor))
 		{
-			LOGIC_SafetyProblem();
+			CONTROL_SafetyTrip();
 			return;
 		}
 		if(!CROVU_TrigTime)
@@ -325,37 +325,54 @@ void LOGIC_PowerOnPrepare()
 {
 	LOGIC_CacheVariables();
 	TimerNewTry = 0;
+	Timeout = CONTROL_TimeCounter + TIMEOUT_HL_LOGIC_POWER_ON;
 	LOGIC_State = LS_PON_CROVU;
+}
+// ----------------------------------------
+
+static Boolean LOGIC_CheckSettings(const Int16U *Addresses, Int16U Count)
+{
+	for(Int16U i = 0; i < Count; ++i)
+	{
+		Int16U Address = Addresses[i];
+		float Value = DataTable[Address];
+		if(!(Value >= Constraint[Address].Min && Value <= Constraint[Address].Max && Value == (Int16U)Value))
+			return FALSE;
+	}
+	return TRUE;
 }
 // ----------------------------------------
 
 Boolean LOGIC_StartMeasurement(Int16U PulseCount, Int16U TrigTime, Boolean TimeX10)
 {
 	if(CONTROL_State != DS_Ready || LOGIC_State != LS_None || ScopeStopPending ||
-			!PulseCount || !LL_GetSafetyState())
+			!PulseCount || CONTROL_IsSafetyEvent())
 		return FALSE;
 
-	float Mode = DataTable[REG_MODE];
-	float VoltageRate = DataTable[REG_OSV_RATE];
-	float TimeoutSeconds = DataTable[REG_LONG_TIMEOUT_IN_PROCESS];
-	if(!(TimeoutSeconds >= LONG_TIMEOUT_MIN && TimeoutSeconds <= LONG_TIMEOUT_MAX))
+	static const Int16U CommonSettings[] =
+	{
+		REG_MODE, REG_OFF_STATE_VOLTAGE, REG_OSV_RATE, REG_LONG_TIMEOUT_IN_PROCESS
+	};
+	static const Int16U PulseSettings[] =
+	{
+		REG_DIRECT_CURRENT, REG_DCU_PULSE_WIDTH, REG_DCU_I_RISE_RATE, REG_CURRENT_FALL_RATE,
+		REG_GATE_DRV_TURNON_DELAY, REG_DUT_TRIG_SOURCE, REG_RR_STOP_RCU_EN, REG_RR_STOP_RCU_DELAY,
+		REG_FCROVU_TOFFS_20, REG_FCROVU_TOFFS_50, REG_FCROVU_TOFFS_100, REG_FCROVU_TOFFS_200,
+		REG_FCROVU_I_SHORT, REG_TRR_DETECTION_MODE, REG_SCOPE_IRR_LOW_AMPL, REG_IRR_MIN,
+		REG_CALIBRATION_PROCESS, REG_RCU_CURRENT_CALIBRATION, REG_PULSE_TO_PULSE_LONG
+	};
+
+	if(!LOGIC_CheckSettings(CommonSettings, sizeof(CommonSettings) / sizeof(CommonSettings[0])))
 		return FALSE;
 
-	if(Mode == MODE_DVDT_ONLY)
+	if(DataTable[REG_MODE] == MODE_DVDT_ONLY)
 	{
-		float Voltage = DataTable[REG_OFF_STATE_VOLTAGE];
-		if(PulseCount != 1 || !(Voltage >= OS_VOLTAGE_MIN && Voltage <= OS_VOLTAGE_MAX) ||
-				!(VoltageRate >= OSV_RATE_MIN && VoltageRate <= OSV_RATE_MAX))
+		if(PulseCount != 1)
 			return FALSE;
 	}
-	else
-	{
-		float FallRate = DataTable[REG_CURRENT_FALL_RATE];
-		if((Mode != MODE_QRR_ONLY && Mode != MODE_QRR_TQ) ||
-				!(FallRate >= REVERSE_RATE_MIN && FallRate <= REVERSE_RATE_MAX && FallRate == (Int16U)FallRate) ||
-				!(DataTable[REG_DCU_I_RISE_RATE] > 0 && VoltageRate > 0))
-			return FALSE;
-	}
+	else if(DataTable[REG_DCU_I_RISE_RATE] == 0 ||
+			!LOGIC_CheckSettings(PulseSettings, sizeof(PulseSettings) / sizeof(PulseSettings[0])))
+		return FALSE;
 
 	LOGIC_ResetState();
 	CONTROL_ResetData();
@@ -367,7 +384,7 @@ Boolean LOGIC_StartMeasurement(Int16U PulseCount, Int16U TrigTime, Boolean TimeX
 
 	Int64U Now = CONTROL_TimeCounter;
 	PulseToPulsePause = Now + DELAY_COMMUTATION;
-	GeneralTimeout = Now + (Int64U)TimeoutSeconds * 1000;
+	GeneralTimeout = Now + (Int64U)DataTable[REG_LONG_TIMEOUT_IN_PROCESS] * 1000;
 	LOGIC_State = LS_WaitCommutation;
 	CONTROL_SetDeviceState(DS_InProcess, SS_None);
 	return TRUE;
@@ -726,7 +743,7 @@ static Boolean LOGIC_StartDvDtPulse()
 
 	Int32U Mask = __get_PRIMASK();
 	__disable_irq();
-	if(PulseProblem || !LL_GetSafetyState() || (EXTI->PR & (1UL << EXTI_SFTY.Channel)))
+	if(PulseProblem || CONTROL_IsSafetyEvent())
 	{
 		__set_PRIMASK(Mask);
 		return FALSE;
@@ -745,6 +762,26 @@ static Boolean LOGIC_StartDvDtPulse()
 }
 // ----------------------------------------
 
+static void LOGIC_FinishMeasurement(Int16U Result)
+{
+	Int32U Mask = __get_PRIMASK();
+	__disable_irq();
+	if(CONTROL_IsSafetyEvent())
+	{
+		__set_PRIMASK(Mask);
+		CONTROL_FinishedWithProblem(PROBLEM_SAFETY);
+		return;
+	}
+
+	LOGIC_StopPulse();
+	PulsesRemain = 0;
+	LOGIC_State = LS_None;
+	DataTable[REG_OP_RESULT] = Result;
+	CONTROL_SetDeviceState(DS_Ready, SS_None);
+	__set_PRIMASK(Mask);
+}
+// ----------------------------------------
+
 static void LOGIC_ReadDvDtResult()
 {
 	Int16U Result = OPRESULT_OK;
@@ -755,17 +792,7 @@ static void LOGIC_ReadDvDtResult()
 		return;
 	}
 
-	if(PulseProblem || !LL_GetSafetyState())
-	{
-		CONTROL_FinishedWithProblem(PROBLEM_SAFETY);
-		return;
-	}
-
-	LOGIC_StopPulse();
-	PulsesRemain = 0;
-	LOGIC_State = LS_None;
-	DataTable[REG_OP_RESULT] = Result;
-	CONTROL_SetDeviceState(DS_Ready, SS_None);
+	LOGIC_FinishMeasurement(Result);
 }
 // ----------------------------------------
 
@@ -794,7 +821,7 @@ static Boolean LOGIC_ReadScopePlots()
 	Int16U CurrentCount = 0, VoltageCount = 0;
 	Boolean ReadOK = OSC_ReadPlot(EP_SCOPE_IDC, CONTROL_Values_1, SCOPE_VALUES_SIZE, &CurrentCount);
 	if(ReadOK && MeasurementMode == MODE_QRR_TQ && CONTROL_State == DS_InProcess &&
-			!PulseProblem && LL_GetSafetyState())
+			!PulseProblem && !CONTROL_IsSafetyEvent())
 		ReadOK = OSC_ReadPlot(EP_SCOPE_VD, CONTROL_Values_2, SCOPE_VALUES_SIZE, &VoltageCount);
 
 	if(CONTROL_State != DS_InProcess)
@@ -804,7 +831,7 @@ static Boolean LOGIC_ReadScopePlots()
 		return FALSE;
 	}
 
-	if(PulseProblem || !LL_GetSafetyState())
+	if(PulseProblem || CONTROL_IsSafetyEvent())
 	{
 		CONTROL_FinishedWithProblem(PROBLEM_SAFETY);
 		return FALSE;
@@ -824,7 +851,7 @@ void LOGIC_Process()
 {
 	if(PulseProblem)
 	{
-		Int16U Problem = PulseProblem;
+		Int16U Problem = CONTROL_IsSafetyEvent() ? PROBLEM_SAFETY : PulseProblem;
 		PulseProblem = PROBLEM_NONE;
 		if(CONTROL_State == DS_InProcess)
 			CONTROL_FinishedWithProblem(Problem);
@@ -835,6 +862,12 @@ void LOGIC_Process()
 	{
 		ScopeStopPending = FALSE;
 		OSC_Call(ACT_SCOPE_STOP_TEST, TRUE);
+	}
+
+	if((CONTROL_State == DS_InProcess || CONTROL_State == DS_PowerOn) && CONTROL_IsSafetyEvent())
+	{
+		CONTROL_FinishedWithProblem(PROBLEM_SAFETY);
+		return;
 	}
 
 	if(CONTROL_State == DS_InProcess)
@@ -856,8 +889,7 @@ void LOGIC_Process()
 					LOGIC_GenerateSyncSequence(MeasurementTrigTime, MeasurementTimeX10);
 			if(!Started)
 			{
-				if(!LL_GetSafetyState() || PulseProblem == PROBLEM_SAFETY ||
-						(EXTI->PR & (1UL << EXTI_SFTY.Channel)))
+				if(CONTROL_IsSafetyEvent())
 					CONTROL_FinishedWithProblem(PROBLEM_SAFETY);
 				else
 				{
@@ -885,6 +917,14 @@ void LOGIC_Process()
 		return;
 
 	Boolean PowerOn = LOGIC_State >= LS_PON_CROVU && LOGIC_State <= LS_PON_WaitStates;
+	if(PowerOn && LOGIC_State != LS_PON_WaitStates && CONTROL_TimeCounter >= Timeout)
+	{
+		CONTROL_SwitchToFault(FAULT_LOGIC_GENERAL);
+		DataTable[REG_FAULT_REASON_EXT] = FAULTEX_PON_TIMEOUT;
+		LOGIC_State = LS_Error;
+		return;
+	}
+
 	BHL_ResetError();
 	if(LOGIC_State != LS_READ_SCOPE && !LOGIC_UpdateDeviceState(PowerOn))
 	{
@@ -893,6 +933,13 @@ void LOGIC_Process()
 			CONTROL_SwitchToFault(FAULT_PROTOCOL);
 			LOGIC_State = LS_Error;
 		}
+		return;
+	}
+
+	// Опрос узлов мог занять время. Проверяем разрешение перед следующим действием.
+	if((CONTROL_State == DS_InProcess || CONTROL_State == DS_PowerOn) && CONTROL_IsSafetyEvent())
+	{
+		CONTROL_FinishedWithProblem(PROBLEM_SAFETY);
 		return;
 	}
 
@@ -1182,7 +1229,7 @@ void LOGIC_Process()
 				}
 			}
 
-			if(PulseProblem || !LL_GetSafetyState())
+			if(PulseProblem || CONTROL_IsSafetyEvent())
 			{
 				CONTROL_FinishedWithProblem(PROBLEM_SAFETY);
 				break;
@@ -1235,10 +1282,7 @@ void LOGIC_Process()
 			else
 			{
 				LOGIC_SaveQrrResults();
-				LOGIC_StopPulse();
-				LOGIC_State = LS_None;
-				DataTable[REG_OP_RESULT] = OPRESULT_OK;
-				CONTROL_SetDeviceState(DS_Ready, SS_None);
+				LOGIC_FinishMeasurement(OPRESULT_OK);
 			}
 			break;
 		}
