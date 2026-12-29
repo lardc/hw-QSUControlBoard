@@ -40,7 +40,6 @@ volatile bool CONTROL_OscTurnOnEvent = false;
 static Boolean CONTROL_DispatchAction(Int16U ActionID, pInt16U pUserError);
 void CONTROL_SetDeviceState(DeviceState NewState, SubState NewSubState);
 void CONTROL_ResetToDefaults();
-void CONTROL_ResetData();
 void CONTROL_ResetHardware();
 void CONTROL_WatchDogUpdate();
 bool CONTROL_IsSafetyEvent();
@@ -130,7 +129,7 @@ static Boolean CONTROL_DispatchAction(Int16U ActionID, pInt16U pUserError)
 	
 	switch (ActionID)
 	{
-		// Запуск запрещён до переноса автомата и проверки блокировок QSU.
+		// Команды силового цикла подключаются при проверке блокировок QSU.
 		case ACT_ENABLE_POWER:
 		case ACT_START:
 		case ACT_SINGLE_START:
@@ -139,6 +138,12 @@ static Boolean CONTROL_DispatchAction(Int16U ActionID, pInt16U pUserError)
 			break;
 
 		case ACT_DISABLE_POWER:
+			if(CONTROL_State == DS_InProcess)
+			{
+				*pUserError = ERR_DEVICE_NOT_READY;
+				break;
+			}
+
 			CONTROL_ResetHardware();
 			if(CONTROL_State == DS_Ready || CONTROL_State == DS_PowerOn)
 			{

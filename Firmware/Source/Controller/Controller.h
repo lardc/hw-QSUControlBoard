@@ -68,5 +68,6 @@ void CONTROL_InitJSONPointers();
 void CONTROL_InitStoragePointers();
 void CONTROL_SetDeviceState(DeviceState NewState, SubState NewSubState);
 void CONTROL_ResetHardware();
+void CONTROL_ResetData();
 
 #endif // __CONTROLLER_H

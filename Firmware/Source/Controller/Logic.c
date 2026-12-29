@@ -6,6 +6,7 @@
 #include "Global.h"
 #include "LowLevel.h"
 #include "Oscilloscope.h"
+#include "Constraints.h"
 
 volatile ExternalDeviceState LOGIC_ExtDeviceState;
 volatile DeviceSubState LOGIC_StateRealTime = LSRT_None;
@@ -15,6 +16,10 @@ static Int64U Timeout, TimerNewTry;
 static DRCUConfig DRCUSettings;
 static Int16U MeasurementMode, CROVU_Voltage, CROVU_VoltageRate, FCROVU_IShortCircuit;
 static Boolean CROVU_StartConfig;
+static Int16U PulsesRemain, MeasurementTrigTime;
+static Boolean MeasurementTimeX10, DUTTriggeredByCROVU;
+static Int64U GeneralTimeout, PulseToPulsePause;
+static volatile Boolean ScopeStarted, ScopeStopPending;
 ScopeResult LOGIC_ScopeResult;
 
 static volatile Int16U PulseProblem;
@@ -56,6 +61,11 @@ void LOGIC_StopPulse()
 {
 	LOGIC_StateRealTime = LSRT_None;
 	LL_ResetOutputs();
+	if(ScopeStarted)
+	{
+		ScopeStarted = FALSE;
+		ScopeStopPending = TRUE;
+	}
 }
 // ----------------------------------------
 
@@ -231,6 +241,7 @@ void LOGIC_RealTime()
 void LOGIC_ResetState()
 {
 	LOGIC_ScopeResult = (ScopeResult){0};
+	PulsesRemain = 0;
 	PulseProblem = PROBLEM_NONE;
 	LOGIC_StateRealTime = LSRT_None;
 	LOGIC_RealTimeCounter = 0;
@@ -264,8 +275,41 @@ void LOGIC_PowerOnPrepare()
 }
 // ----------------------------------------
 
-void LOGIC_ConfigurePrepare()
+Boolean LOGIC_StartMeasurement(Int16U PulseCount, Int16U TrigTime, Boolean TimeX10)
 {
+	if(CONTROL_State != DS_Ready || LOGIC_State != LS_None || ScopeStopPending ||
+			!PulseCount || !LL_GetSafetyState())
+		return FALSE;
+
+	// Qrr и Qrr/Tq используют общую последовательность. Режим dV/dt обрабатывается отдельно.
+	float Mode = DataTable[REG_MODE];
+	float FallRate = DataTable[REG_CURRENT_FALL_RATE];
+	float TimeoutSeconds = DataTable[REG_LONG_TIMEOUT_IN_PROCESS];
+	if((Mode != MODE_QRR_ONLY && Mode != MODE_QRR_TQ) ||
+			!(FallRate >= REVERSE_RATE_MIN && FallRate <= REVERSE_RATE_MAX && FallRate == (Int16U)FallRate) ||
+			!(TimeoutSeconds >= LONG_TIMEOUT_MIN && TimeoutSeconds <= LONG_TIMEOUT_MAX) ||
+			!(DataTable[REG_DCU_I_RISE_RATE] > 0 && DataTable[REG_OSV_RATE] > 0))
+		return FALSE;
+
+	LOGIC_ResetState();
+	CONTROL_ResetData();
+	BHL_ResetError();
+	PulsesRemain = PulseCount;
+	MeasurementTrigTime = TrigTime;
+	MeasurementTimeX10 = TimeX10;
+
+	Int64U Now = CONTROL_TimeCounter;
+	PulseToPulsePause = Now + DELAY_COMMUTATION;
+	GeneralTimeout = Now + (Int64U)TimeoutSeconds * 1000;
+	LOGIC_State = LS_WaitCommutation;
+	CONTROL_SetDeviceState(DS_InProcess, SS_None);
+	return TRUE;
+}
+// ----------------------------------------
+
+static void LOGIC_ConfigurePrepare()
+{
+	DUTTriggeredByCROVU = FALSE;
 	LOGIC_StateRealTime = LSRT_WaitForConfig;
 	LOGIC_CacheVariables();
 	MeasurementMode = DataTable[REG_MODE];
@@ -336,6 +380,14 @@ static Boolean LOGIC_UpdateDeviceState(Boolean PowerOn)
 }
 // ----------------------------------------
 
+static void LOGIC_ReadFault(Int16U Reason, Int16U Detail)
+{
+	CONTROL_SwitchToFault(Reason);
+	DataTable[REG_FAULT_REASON_EXT] = Detail;
+	LOGIC_State = LS_Error;
+}
+// ----------------------------------------
+
 void LOGIC_Process()
 {
 	if(PulseProblem)
@@ -347,10 +399,45 @@ void LOGIC_Process()
 		return;
 	}
 
+	if(ScopeStopPending)
+	{
+		ScopeStopPending = FALSE;
+		OSC_Call(ACT_SCOPE_STOP_TEST, TRUE);
+	}
+
+	if(CONTROL_State == DS_InProcess)
+	{
+		Int64U Now = CONTROL_TimeCounter;
+		if(Now >= GeneralTimeout)
+		{
+			CONTROL_SwitchToFault(FAULT_TIMEOUT_GENERAL);
+			LOGIC_State = LS_Error;
+			return;
+		}
+
+		if(LOGIC_State == LS_WaitCommutation && Now >= PulseToPulsePause)
+			LOGIC_ConfigurePrepare();
+
+		if(LOGIC_State == LS_None && LOGIC_StateRealTime == LSRT_WaitForConfig && Now >= PulseToPulsePause)
+		{
+			if(!LOGIC_GenerateSyncSequence(MeasurementTrigTime, MeasurementTimeX10))
+			{
+				if(!LL_GetSafetyState() || PulseProblem == PROBLEM_SAFETY)
+					CONTROL_FinishedWithProblem(PROBLEM_SAFETY);
+				else
+				{
+					CONTROL_SwitchToFault(FAULT_LOGIC_GENERAL);
+					LOGIC_State = LS_Error;
+				}
+			}
+			return;
+		}
+	}
+
 	if(LOGIC_StateRealTime == LSRT_ReadDataReady && LOGIC_State == LS_None)
 	{
 		Timeout = CONTROL_TimeCounter + TIMEOUT_HL_LOGIC_SHORT;
-		LOGIC_State = LS_READ_SCOPE;
+		LOGIC_State = LS_READ_CROVU;
 	}
 
 	if(LOGIC_State == LS_None || LOGIC_State == LS_Error || LOGIC_State == LS_WaitCommutation)
@@ -521,8 +608,15 @@ void LOGIC_Process()
 				Int16U SamplingTime = (Int32U)DRCUSettings.Current * 10 / FallRate;
 				DataTable[REG_DBG_WRITE_SAMLING_TIME] = SamplingTime;
 
-				if((ScopeState == CDS_InProcess && !OSC_Call(ACT_SCOPE_STOP_TEST, FALSE)) ||
-						!OSC_Configure(MeasurementMode, DRCUSettings.Current, SamplingTime))
+				if(ScopeState == CDS_InProcess && !OSC_Call(ACT_SCOPE_STOP_TEST, FALSE))
+				{
+					LOGIC_State = LS_Error;
+					break;
+				}
+
+				// Даже при потере ответа на START осциллограф мог начать регистрацию.
+				ScopeStarted = TRUE;
+				if(!OSC_Configure(MeasurementMode, DRCUSettings.Current, SamplingTime))
 				{
 					LOGIC_State = LS_Error;
 					break;
@@ -566,6 +660,60 @@ void LOGIC_Process()
 				LOGIC_State = LS_Error;
 			break;
 
+		case LS_READ_CROVU:
+		{
+			if(LOGIC_ExtDeviceState.CROVU.Emulate || MeasurementMode == MODE_QRR_ONLY)
+			{
+				LOGIC_State = LS_READ_FCROVU;
+				break;
+			}
+
+			Int16U State = LOGIC_ExtDeviceState.CROVU.State;
+			if(State == CDS_Fault)
+				LOGIC_ReadFault(FAULT_LOGIC_CROVU, FAULTEX_READ_WRONG_STATE);
+			else if(State == CDS_Ready)
+			{
+				Int16U Result;
+				if(BHL_ReadRegister(DataTable[REG_CROVU_NODE_ID], COMM_REG_OP_RESULT, &Result))
+				{
+					if(Result == OPRESULT_NONE)
+						LOGIC_ReadFault(FAULT_LOGIC_CROVU, FAULTEX_READ_WRONG_STATE);
+					else
+					{
+						DUTTriggeredByCROVU = Result != OPRESULT_OK;
+						LOGIC_State = LS_READ_FCROVU;
+					}
+				}
+			}
+			else if(CONTROL_TimeCounter >= Timeout)
+				LOGIC_ReadFault(FAULT_LOGIC_CROVU, FAULTEX_READ_TIMEOUT);
+			break;
+		}
+
+		case LS_READ_FCROVU:
+			if(LOGIC_ExtDeviceState.FCROVU.Emulate || MeasurementMode == MODE_QRR_ONLY ||
+					LOGIC_ExtDeviceState.FCROVU.State == CDS_Ready)
+				LOGIC_State = LS_READ_DCU;
+			else if(LOGIC_ExtDeviceState.FCROVU.State == CDS_Fault)
+				LOGIC_ReadFault(FAULT_LOGIC_FCROVU, FAULTEX_READ_WRONG_STATE);
+			else if(CONTROL_TimeCounter >= Timeout)
+				LOGIC_ReadFault(FAULT_LOGIC_FCROVU, FAULTEX_READ_TIMEOUT);
+			break;
+
+		case LS_READ_DCU:
+			if(!LOGIC_ExtDeviceState.DCU.Emulate && LOGIC_ExtDeviceState.DCU.State == CDS_Fault)
+				LOGIC_ReadFault(FAULT_LOGIC_DCU, FAULTEX_READ_WRONG_STATE);
+			else
+				LOGIC_State = LS_READ_RCU;
+			break;
+
+		case LS_READ_RCU:
+			if(!LOGIC_ExtDeviceState.RCU.Emulate && LOGIC_ExtDeviceState.RCU.State == CDS_Fault)
+				LOGIC_ReadFault(FAULT_LOGIC_RCU, FAULTEX_READ_WRONG_STATE);
+			else
+				LOGIC_State = LS_READ_SCOPE;
+			break;
+
 		case LS_READ_SCOPE:
 		{
 			if(LOGIC_ExtDeviceState.SCOPE.Emulate)
@@ -574,9 +722,7 @@ void LOGIC_Process()
 			{
 				if(CONTROL_TimeCounter >= Timeout)
 				{
-					CONTROL_SwitchToFault(FAULT_LOGIC_SCOPE);
-					DataTable[REG_FAULT_REASON_EXT] = FAULTEX_READ_TIMEOUT;
-					LOGIC_State = LS_Error;
+					LOGIC_ReadFault(FAULT_LOGIC_SCOPE, FAULTEX_READ_TIMEOUT);
 					break;
 				}
 
@@ -590,6 +736,7 @@ void LOGIC_Process()
 				if(ScopeState != CDS_None)
 					break;
 
+				ScopeStarted = FALSE;
 				if(!OSC_ReadResults(&LOGIC_ScopeResult))
 				{
 					LOGIC_State = LS_Error;
@@ -597,8 +744,42 @@ void LOGIC_Process()
 				}
 			}
 
-			LOGIC_StateRealTime = LSRT_None;
-			LOGIC_State = LS_None;
+			if(PulseProblem || !LL_GetSafetyState())
+			{
+				CONTROL_FinishedWithProblem(PROBLEM_SAFETY);
+				break;
+			}
+
+			if(LOGIC_ScopeResult.Problem)
+			{
+				CONTROL_FinishedWithProblem(PROBLEM_CALC_NONE + LOGIC_ScopeResult.Problem);
+				break;
+			}
+
+			float TriggerSource = DataTable[REG_DUT_TRIG_SOURCE];
+			if(TriggerSource == DUT_TRIG_CROVU)
+				LOGIC_ScopeResult.DeviceTriggered = DUTTriggeredByCROVU;
+			else if(TriggerSource == DUT_TRIG_QSU)
+				LOGIC_ScopeResult.DeviceTriggered = !LOGIC_ExtDeviceState.SCOPE.Emulate &&
+						LOGIC_ScopeResult.Vd <= (Int32U)CROVU_Voltage * VD_HYST_MIN / 100;
+
+			++DataTable[REG_PULSES_COUNTER];
+			if(--PulsesRemain)
+			{
+				Int32U Pause = UNIT_PULSE_TO_PULSE_FAST;
+				if(MeasurementMode == MODE_QRR_TQ && LOGIC_ScopeResult.DeviceTriggered)
+					Pause = DataTable[REG_PULSE_TO_PULSE_LONG];
+
+				PulseToPulsePause = CONTROL_TimeCounter + Pause;
+				LOGIC_ConfigurePrepare();
+			}
+			else
+			{
+				LOGIC_StopPulse();
+				LOGIC_State = LS_None;
+				DataTable[REG_OP_RESULT] = OPRESULT_OK;
+				CONTROL_SetDeviceState(DS_Ready, SS_None);
+			}
 			break;
 		}
 

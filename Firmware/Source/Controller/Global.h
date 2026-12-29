@@ -30,6 +30,9 @@
 #define RT_DATA_READ_DELAY			500000UL
 
 // Временные параметры
+#define DELAY_COMMUTATION			500				// Пауза перед первой настройкой, мс
+#define UNIT_PULSE_TO_PULSE_FAST		700				// Пауза между импульсами, мс
+#define VD_HYST_MIN					95				// Порог открытия DUT, % напряжения CROVU
 #define TIMEOUT_HL_LOGIC			100000			// Ожидание настройки узлов, мс
 #define TIMEOUT_HL_PRE_CONF_LOGIC	600000			// Ожидание готовности до настройки, мс
 #define TIMEOUT_HL_LOGIC_SHORT		2000			// Ожидание результатов, мс

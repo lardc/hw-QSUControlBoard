@@ -176,6 +176,9 @@ static Boolean DEVPROFILE_ValidateFloat(Int16U Address, float Data, float* LowLi
 
 		return TRUE;
 	}
+	if(CONTROL_State == DS_InProcess)
+		return FALSE;
+
 	return Data >= Constraint[Address].Min && Data <= Constraint[Address].Max
 		&& Data == (Int16U)Data;
 }

@@ -41,6 +41,10 @@ typedef enum __LogicState
 	LS_POFF_RCU			= 405,
 	LS_POFF_SCOPE		= 409,
 	//
+	LS_READ_CROVU		= 500,
+	LS_READ_FCROVU,
+	LS_READ_DCU,
+	LS_READ_RCU,
 	LS_READ_SCOPE		= 505
 } LogicState;
 
@@ -81,7 +85,7 @@ LogicState LOGIC_GetState(void);
 void LOGIC_ResetState();
 void LOGIC_FaultResetPrepare();
 void LOGIC_PowerOnPrepare();
-void LOGIC_ConfigurePrepare();
+Boolean LOGIC_StartMeasurement(Int16U PulseCount, Int16U TrigTime, Boolean TimeX10);
 void LOGIC_PowerOffPrepare();
 void LOGIC_Process();
 void LOGIC_RealTime();
