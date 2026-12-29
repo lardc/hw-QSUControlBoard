@@ -21,6 +21,17 @@
 #define VALUES_x_SIZE				75				// Размер выходных массивов
 #define VALUES_EXT_INFO_SIZE		300				// Размер массива диагностических и выходных данных
 
+// Параметры измерения Qrr
+#define QRR_AVG_COUNTER				4				// Импульсов в обычной серии
+#define QRR_CAL_COUNTER				2				// Импульсов в калибровочной серии
+#define EP_MIN_SCALE				50				// А
+#define EP_MAX_SCALE				3200			// А
+#define IRR_TO_HIGH					9				// Верхняя граница Irr в А ×10 относительно Idc
+#define ID_TO_HIGH					120				// Верхняя граница Idc, % от заданного
+#define FALL_MAX_TIME				300				// мкс
+#define FALL_DOP_TIME				100				// мкс
+#define FALL_MIN_TIME				10				// мкс
+
 // Временные параметры импульса, мкс
 #define DC_READY_TIMEOUT_DELAY		5000
 #define DC_DRIVER_OFF_DELAY_MIN		200

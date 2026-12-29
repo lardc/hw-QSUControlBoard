@@ -8,6 +8,22 @@
 #include "Oscilloscope.h"
 #include "Constraints.h"
 
+typedef struct __QrrSeries
+{
+	Int16U FirstIrr;
+	Int16U Idc;
+	Int16U dIdt;
+	Int16U EPTimeFract;
+	Int16U EPTimeFractCnt;
+	Int16U AverageCount;
+	Int32U SumIrr;
+	Int32U SumTrr;
+	Int32U SumTs;
+	Int32U SumTf;
+	Int64U SumQrr;
+	Boolean UseLowScale;
+} QrrSeries;
+
 volatile ExternalDeviceState LOGIC_ExtDeviceState;
 volatile DeviceSubState LOGIC_StateRealTime = LSRT_None;
 volatile Int32U LOGIC_RealTimeCounter = 0;
@@ -16,6 +32,8 @@ static Int64U Timeout, TimerNewTry;
 static DRCUConfig DRCUSettings;
 static Int16U MeasurementMode, CROVU_Voltage, CROVU_VoltageRate, FCROVU_IShortCircuit;
 static Boolean CROVU_StartConfig;
+static QrrSeries Qrr;
+static Boolean QrrSinglePulse;
 static Int16U PulsesRemain, MeasurementTrigTime;
 static Boolean MeasurementTimeX10, DUTTriggeredByCROVU;
 static Int64U GeneralTimeout, PulseToPulsePause;
@@ -31,6 +49,15 @@ static Int32U TimeReverseStart, TimeReverseStop, TimeBeforeDataRead;
 LogicState LOGIC_GetState(void)
 {
 	return LOGIC_State;
+}
+// ----------------------------------------
+
+static Int16U LOGIC_FindFallRate(Int16U Index)
+{
+	// Номинальные скорости спада Qrrtq в А/мкс ×10.
+	static const Int16U Rates[] = {10, 15, 20, 50, 100, 150, 200, 300, 500, 600, 1000};
+	const Int16U Last = sizeof(Rates) / sizeof(Rates[0]) - 1;
+	return Rates[Index < Last ? Index : Last];
 }
 // ----------------------------------------
 
@@ -241,6 +268,7 @@ void LOGIC_RealTime()
 void LOGIC_ResetState()
 {
 	LOGIC_ScopeResult = (ScopeResult){0};
+	Qrr = (QrrSeries){0};
 	PulsesRemain = 0;
 	PulseProblem = PROBLEM_NONE;
 	LOGIC_StateRealTime = LSRT_None;
@@ -295,6 +323,7 @@ Boolean LOGIC_StartMeasurement(Int16U PulseCount, Int16U TrigTime, Boolean TimeX
 	CONTROL_ResetData();
 	BHL_ResetError();
 	PulsesRemain = PulseCount;
+	QrrSinglePulse = PulseCount == 1;
 	MeasurementTrigTime = TrigTime;
 	MeasurementTimeX10 = TimeX10;
 
@@ -304,6 +333,135 @@ Boolean LOGIC_StartMeasurement(Int16U PulseCount, Int16U TrigTime, Boolean TimeX
 	LOGIC_State = LS_WaitCommutation;
 	CONTROL_SetDeviceState(DS_InProcess, SS_None);
 	return TRUE;
+}
+// ----------------------------------------
+
+Boolean LOGIC_StartQrr(Boolean SinglePulse)
+{
+	if(DataTable[REG_MODE] != MODE_QRR_ONLY)
+		return FALSE;
+
+	float Current = DataTable[REG_DIRECT_CURRENT];
+	float RateIndex = DataTable[REG_CURRENT_FALL_RATE];
+	Boolean Calibration = DataTable[REG_CALIBRATION_PROCESS] == 1;
+	float CalibrationTime = DataTable[REG_RCU_CURRENT_CALIBRATION];
+	if(!(Current >= DIRECT_CURRENT_MIN && Current <= DRCU_CURRENT_MAX) ||
+			!(RateIndex >= REVERSE_RATE_MIN && RateIndex <= REVERSE_RATE_MAX && RateIndex == (Int16U)RateIndex) ||
+			(Calibration && !(CalibrationTime >= 0 && CalibrationTime <= RCU_CALIBRATION_TIME_MAX)))
+		return FALSE;
+
+	Int16U ZeroPoint = (Int32U)(Int16U)Current * 10 / LOGIC_FindFallRate((Int16U)RateIndex);
+	Int16U TrigTime;
+	if(Calibration && CalibrationTime > 0)
+		TrigTime = ZeroPoint + (Int16U)CalibrationTime;
+	else if(ZeroPoint > FALL_MAX_TIME)
+		TrigTime = ZeroPoint + FALL_MAX_TIME;
+	else
+		TrigTime = ZeroPoint * 2 + FALL_DOP_TIME;
+
+	if(TrigTime < FALL_MIN_TIME)
+		TrigTime = FALL_MIN_TIME;
+
+	Int16U Count = SinglePulse ? 1 : (Calibration ? QRR_CAL_COUNTER : QRR_AVG_COUNTER);
+	if(!LOGIC_StartMeasurement(Count, TrigTime, FALSE))
+		return FALSE;
+
+	if(Calibration && CalibrationTime > 0)
+	{
+		DataTable[REG_DBG_DC_ZERO] = ZeroPoint;
+		DataTable[REG_DBG_RC_MAX] = TrigTime;
+	}
+	return TRUE;
+}
+// ----------------------------------------
+
+static Int16U LOGIC_ScopeCurrentScale()
+{
+	if(MeasurementMode != MODE_QRR_ONLY || DataTable[REG_PULSES_COUNTER] == 0)
+		return DRCUSettings.Current;
+
+	Int16U LowScale = DataTable[REG_SCOPE_IRR_LOW_AMPL];
+	Int16U Current = Qrr.UseLowScale ? LowScale : Qrr.FirstIrr / 10;
+	DataTable[REG_DBG_READ_CURRENT_SCALE] = Current;
+
+	if(Current <= LowScale)
+		return LowScale;
+	if(Current < EP_MIN_SCALE)
+		return EP_MIN_SCALE;
+	return Current > EP_MAX_SCALE ? EP_MAX_SCALE : Current;
+}
+// ----------------------------------------
+
+static Int16U LOGIC_CollectQrr()
+{
+	const ScopeResult *Result = &LOGIC_ScopeResult;
+	Boolean First = DataTable[REG_PULSES_COUNTER] == 0;
+	Boolean CanUseLowScale = First && !QrrSinglePulse && PulsesRemain > 1;
+
+	if(!LOGIC_ExtDeviceState.SCOPE.Emulate)
+	{
+		if(Result->Problem)
+		{
+			if(!CanUseLowScale || Result->Problem != PROBLEM_CALC_IRR - PROBLEM_CALC_NONE)
+				return PROBLEM_CALC_NONE + Result->Problem;
+			Qrr.UseLowScale = TRUE;
+		}
+		else if(Result->Irr > (Int32U)Result->Idc * IRR_TO_HIGH && !DataTable[REG_CALIBRATION_PROCESS])
+			return PROBLEM_IRR_TO_HIGH;
+		else if(Result->Irr < DataTable[REG_IRR_MIN] * 10)
+		{
+			if(!CanUseLowScale)
+				return PROBLEM_IRR_TO_LOW;
+			Qrr.UseLowScale = TRUE;
+		}
+		else if(Result->Idc > (Int32U)DRCUSettings.Current * ID_TO_HIGH / 100)
+			return PROBLEM_ID_TO_HIGH;
+	}
+
+	if(First)
+	{
+		Qrr.FirstIrr = Result->Irr;
+		Qrr.Idc = Result->Idc;
+		Qrr.dIdt = Result->dIdt;
+	}
+
+	if(!First || QrrSinglePulse)
+	{
+		Qrr.SumIrr += Result->Irr;
+		Qrr.SumTrr += Result->Trr;
+		Qrr.SumTs += Result->Ts;
+		Qrr.SumTf += Result->Tf;
+		Qrr.SumQrr += Result->Qrr;
+		++Qrr.AverageCount;
+	}
+
+	Qrr.EPTimeFract = Result->EPTimeFract;
+	Qrr.EPTimeFractCnt = Result->EPTimeFractCnt;
+	return PROBLEM_NONE;
+}
+// ----------------------------------------
+
+static void LOGIC_SaveQrrResults()
+{
+	Int16U Count = Qrr.AverageCount ? Qrr.AverageCount : 1;
+	Int32U Irr = Qrr.SumIrr / Count;
+	Int32U Trr = Qrr.SumTrr / Count;
+	Int32U IntegralQrr = Qrr.SumQrr / Count;
+	// Сохраняем формулу Qrrtq и делим число на слова до записи во float.
+	Int32U CalcQrr = (((Int64U)Irr * 10 * Trr) >> 1) / 100;
+
+	DataTable[REG_RES_QRR] = CalcQrr & 0xFFFF;
+	DataTable[REG_RES_QRR_32B] = CalcQrr >> 16;
+	DataTable[REG_RES_QRR_INT] = IntegralQrr & 0xFFFF;
+	DataTable[REG_RES_QRR_INT_32B] = IntegralQrr >> 16;
+	DataTable[REG_RES_IRR] = Irr;
+	DataTable[REG_RES_TRR] = Trr;
+	DataTable[REG_RES_IDC] = Qrr.Idc;
+	DataTable[REG_RES_DIDT] = Qrr.dIdt;
+	DataTable[REG_RES_TS] = Qrr.SumTs / Count;
+	DataTable[REG_RES_TF] = Qrr.SumTf / Count;
+	DataTable[REG_EP_ELEMENT_FRACT] = Qrr.EPTimeFract;
+	DataTable[REG_EP_STEP_FRACT_CNT] = Qrr.EPTimeFractCnt;
 }
 // ----------------------------------------
 
@@ -600,13 +758,10 @@ void LOGIC_Process()
 				if(ScopeState != CDS_None && ScopeState != CDS_InProcess)
 					break;
 
-				// Номинальные скорости спада Qrrtq в А/мкс ×10.
-				static const Int16U FallRates[] = {10, 15, 20, 50, 100, 150, 200, 300, 500, 600, 1000};
-				const Int16U Last = sizeof(FallRates) / sizeof(FallRates[0]) - 1;
-				Int16U RateIndex = DRCUSettings.CurrentRateNum;
-				Int16U FallRate = FallRates[RateIndex < Last ? RateIndex : Last];
-				Int16U SamplingTime = (Int32U)DRCUSettings.Current * 10 / FallRate;
+				Int16U SamplingTime = (Int32U)DRCUSettings.Current * 10 / LOGIC_FindFallRate(DRCUSettings.CurrentRateNum);
+				Int16U CurrentScale = LOGIC_ScopeCurrentScale();
 				DataTable[REG_DBG_WRITE_SAMLING_TIME] = SamplingTime;
+				DataTable[REG_DBG_WRITE_CURRENT_SCALE] = CurrentScale;
 
 				if(ScopeState == CDS_InProcess && !OSC_Call(ACT_SCOPE_STOP_TEST, FALSE))
 				{
@@ -616,7 +771,7 @@ void LOGIC_Process()
 
 				// Даже при потере ответа на START осциллограф мог начать регистрацию.
 				ScopeStarted = TRUE;
-				if(!OSC_Configure(MeasurementMode, DRCUSettings.Current, SamplingTime))
+				if(!OSC_Configure(MeasurementMode, CurrentScale, SamplingTime))
 				{
 					LOGIC_State = LS_Error;
 					break;
@@ -750,9 +905,17 @@ void LOGIC_Process()
 				break;
 			}
 
-			if(LOGIC_ScopeResult.Problem)
+			Int16U Problem = PROBLEM_NONE;
+			if(MeasurementMode == MODE_QRR_ONLY)
+				Problem = LOGIC_CollectQrr();
+			else if(LOGIC_ScopeResult.Problem)
+				Problem = PROBLEM_CALC_NONE + LOGIC_ScopeResult.Problem;
+
+			if(Problem)
 			{
-				CONTROL_FinishedWithProblem(PROBLEM_CALC_NONE + LOGIC_ScopeResult.Problem);
+				if(MeasurementMode == MODE_QRR_ONLY && DataTable[REG_PULSES_COUNTER])
+					LOGIC_SaveQrrResults();
+				CONTROL_FinishedWithProblem(Problem);
 				break;
 			}
 
@@ -775,6 +938,8 @@ void LOGIC_Process()
 			}
 			else
 			{
+				if(MeasurementMode == MODE_QRR_ONLY)
+					LOGIC_SaveQrrResults();
 				LOGIC_StopPulse();
 				LOGIC_State = LS_None;
 				DataTable[REG_OP_RESULT] = OPRESULT_OK;
