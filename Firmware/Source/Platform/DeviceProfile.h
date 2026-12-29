@@ -9,10 +9,12 @@
 #include "stdinc.h"
 //
 #include "SCCISlave.h"
+#include "SCCIMaster.h"
 #include "BCCISlave.h"
 #include "BCCIMaster.h"
 #include "Controller.h"
 
+extern SCCIM_Interface DEVICE_RS232_Master_Interface;
 extern BCCIM_Interface MASTER_DEVICE_CAN_Interface;
 
 // Functions
@@ -24,6 +26,7 @@ void DEVPROFILE_InitEPService(pInt16U Indexes, pInt16U Sizes, pInt16U *Counters,
 void DEVPROFILE_InitFEPService(pInt16U Indexes, pInt16U Sizes, pInt16U* Counters, float** Datas);
 // Process user interface requests
 void DEVPROFILE_ProcessRequests();
+void DEVPROFILE_ProcessRequestsBCCI();
 // Reset EP counters
 void DEVPROFILE_ResetEPReadState();
 // Reset user control (WR) section of data table

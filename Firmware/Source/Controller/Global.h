@@ -10,8 +10,10 @@
 #define DRCU_CURRENT_MAX			1100	// А
 
 // Параметры интерфейсов
-#define	SCCI_TIMEOUT_TICKS			1000			// Таймаут протоколоа SCCI (в мс)
-#define	BCCIM_TIMEOUT_TICKS			50				// Таймаут протоколоа мастер BCCI (в мс)
+#define SCCI_TIMEOUT_TICKS			100				// Таймаут SCCI Slave, мс
+#define SCCIM_TIMEOUT_TICKS			500				// Таймаут SCCI Master, мс
+#define BCCIM_TIMEOUT_TICKS			1000			// Таймаут BCCI Master, мс
+#define NODEID_SCCI_SCOPE			0				// Адрес осциллографа
 #define EP_WRITE_COUNT				0				// Количество массивов для записи
 #define EP_COUNT					0				// Количество массивов для чтения
 #define FEP_COUNT					1				// Количество массивов для чтения типа float

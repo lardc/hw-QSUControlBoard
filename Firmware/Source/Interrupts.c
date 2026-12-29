@@ -24,6 +24,19 @@ void USART1_IRQHandler()
 }
 //-----------------------------------------
 
+void USART3_IRQHandler()
+{
+	if(USARTx_RecieveCheck(USART3))
+	{
+		if(USART3_GetBytesToReceive() < USART_FIFOlen)
+			USARTx_RegisterToFIFO(USART3);
+		else
+			(void)USART3->RDR;
+	}
+	USARTx_OverrunFlagClear(USART3);
+}
+//-----------------------------------------
+
 void USB_LP_CAN_RX0_IRQHandler()
 {
 	if(NCAN_RecieveCheck())

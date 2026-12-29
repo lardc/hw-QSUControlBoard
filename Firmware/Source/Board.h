@@ -9,6 +9,7 @@
 #include "ZwTIM.h"
 #include "ZwEXTI.h"
 #include "ZwSCI.h"
+#include "ZwUSART.h"
 #include "ZwIWDG.h"
 #include "ZwNFLASH.h"
 
