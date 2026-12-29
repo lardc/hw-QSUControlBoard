@@ -58,7 +58,9 @@ typedef enum __DeviceSubState
 	LSRT_ReadDataPause			= 5,
 	LSRT_GateDelay,
 	LSRT_WaitFCROVU,
-	LSRT_ReadDataReady
+	LSRT_ReadDataReady,
+	LSRT_DvDtSync,
+	LSRT_DvDtResultPause
 } DeviceSubState;
 
 typedef struct __DeviceStateEntity

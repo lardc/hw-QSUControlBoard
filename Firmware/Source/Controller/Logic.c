@@ -5,6 +5,7 @@
 #include "BCCIMHighLevel.h"
 #include "Global.h"
 #include "LowLevel.h"
+#include "Board.h"
 #include "Oscilloscope.h"
 #include "Constraints.h"
 
@@ -185,6 +186,16 @@ void LOGIC_PreciseEvent()
 
 	switch(LOGIC_StateRealTime)
 	{
+		case LSRT_DvDtSync:
+			LL_CROVU_Sync(false);
+			LOGIC_StateRealTime = LSRT_DvDtResultPause;
+			LL_SetEventDelay(DVDT_RESULT_DELAY_US, false);
+			return;
+
+		case LSRT_DvDtResultPause:
+			LOGIC_StateRealTime = LSRT_ReadDataReady;
+			break;
+
 		case LSRT_GateDelay:
 			LOGIC_StartDriver();
 			return;
@@ -323,15 +334,27 @@ Boolean LOGIC_StartMeasurement(Int16U PulseCount, Int16U TrigTime, Boolean TimeX
 			!PulseCount || !LL_GetSafetyState())
 		return FALSE;
 
-	// Qrr и Qrr/Tq используют общую последовательность. Режим dV/dt обрабатывается отдельно.
 	float Mode = DataTable[REG_MODE];
-	float FallRate = DataTable[REG_CURRENT_FALL_RATE];
+	float VoltageRate = DataTable[REG_OSV_RATE];
 	float TimeoutSeconds = DataTable[REG_LONG_TIMEOUT_IN_PROCESS];
-	if((Mode != MODE_QRR_ONLY && Mode != MODE_QRR_TQ) ||
-			!(FallRate >= REVERSE_RATE_MIN && FallRate <= REVERSE_RATE_MAX && FallRate == (Int16U)FallRate) ||
-			!(TimeoutSeconds >= LONG_TIMEOUT_MIN && TimeoutSeconds <= LONG_TIMEOUT_MAX) ||
-			!(DataTable[REG_DCU_I_RISE_RATE] > 0 && DataTable[REG_OSV_RATE] > 0))
+	if(!(TimeoutSeconds >= LONG_TIMEOUT_MIN && TimeoutSeconds <= LONG_TIMEOUT_MAX))
 		return FALSE;
+
+	if(Mode == MODE_DVDT_ONLY)
+	{
+		float Voltage = DataTable[REG_OFF_STATE_VOLTAGE];
+		if(PulseCount != 1 || !(Voltage >= OS_VOLTAGE_MIN && Voltage <= OS_VOLTAGE_MAX) ||
+				!(VoltageRate >= OSV_RATE_MIN && VoltageRate <= OSV_RATE_MAX))
+			return FALSE;
+	}
+	else
+	{
+		float FallRate = DataTable[REG_CURRENT_FALL_RATE];
+		if((Mode != MODE_QRR_ONLY && Mode != MODE_QRR_TQ) ||
+				!(FallRate >= REVERSE_RATE_MIN && FallRate <= REVERSE_RATE_MAX && FallRate == (Int16U)FallRate) ||
+				!(DataTable[REG_DCU_I_RISE_RATE] > 0 && VoltageRate > 0))
+			return FALSE;
+	}
 
 	LOGIC_ResetState();
 	CONTROL_ResetData();
@@ -622,18 +645,21 @@ static void LOGIC_ConfigurePrepare()
 	CROVU_VoltageRate = DataTable[REG_OSV_RATE] * 10;
 	CROVU_StartConfig = TRUE;
 
-	DRCUSettings.Current = DataTable[REG_DIRECT_CURRENT];
-	DRCUSettings.CurrentRateNum = DataTable[REG_CURRENT_FALL_RATE];
-	// Нейтральные поправки RCU. Коэффициент усиления тока в тысячных долях.
-	DRCUSettings.V_Offset = 0;
-	DRCUSettings.V_K = 0;
-	DRCUSettings.V_K2 = 0;
-	DRCUSettings.I_Ctrl_Offset = 0;
-	DRCUSettings.I_Ctrl_K = 1000;
+	if(MeasurementMode != MODE_DVDT_ONLY)
+	{
+		DRCUSettings.Current = DataTable[REG_DIRECT_CURRENT];
+		DRCUSettings.CurrentRateNum = DataTable[REG_CURRENT_FALL_RATE];
+		// Нейтральные поправки RCU. Коэффициент усиления тока в тысячных долях.
+		DRCUSettings.V_Offset = 0;
+		DRCUSettings.V_K = 0;
+		DRCUSettings.V_K2 = 0;
+		DRCUSettings.I_Ctrl_Offset = 0;
+		DRCUSettings.I_Ctrl_K = 1000;
 
-	FCROVU_IShortCircuit = DataTable[REG_FCROVU_I_SHORT];
-	if(!FCROVU_IShortCircuit)
-		FCROVU_IShortCircuit = DRCUSettings.Current / 2;
+		FCROVU_IShortCircuit = DataTable[REG_FCROVU_I_SHORT];
+		if(!FCROVU_IShortCircuit)
+			FCROVU_IShortCircuit = DRCUSettings.Current / 2;
+	}
 
 	Timeout = CONTROL_TimeCounter + TIMEOUT_HL_PRE_CONF_LOGIC;
 	LOGIC_State = LS_CFG_WaitReady;
@@ -693,6 +719,55 @@ static void LOGIC_ReadFault(Int16U Reason, Int16U Detail)
 }
 // ----------------------------------------
 
+static Boolean LOGIC_StartDvDtPulse()
+{
+	Int16U SyncTime = (Int32U)CROVU_Voltage * 10 / CROVU_VoltageRate + PRE_PROBE_TIME_US_CROVU;
+
+	Int32U Mask = __get_PRIMASK();
+	__disable_irq();
+	if(PulseProblem || !LL_GetSafetyState() || (EXTI->PR & (1UL << EXTI_SFTY.Channel)))
+	{
+		__set_PRIMASK(Mask);
+		return FALSE;
+	}
+
+	if(LOGIC_ExtDeviceState.CROVU.Emulate)
+		LOGIC_StateRealTime = LSRT_ReadDataReady;
+	else
+	{
+		LOGIC_StateRealTime = LSRT_DvDtSync;
+		LL_CROVU_Sync(true);
+		LL_SetEventDelay(SyncTime, false);
+	}
+	__set_PRIMASK(Mask);
+	return TRUE;
+}
+// ----------------------------------------
+
+static void LOGIC_ReadDvDtResult()
+{
+	Int16U Result = OPRESULT_OK;
+	if(!LOGIC_ExtDeviceState.CROVU.Emulate &&
+			!BHL_ReadRegister(DataTable[REG_CROVU_NODE_ID], COMM_REG_OP_RESULT, &Result))
+	{
+		LOGIC_ReadFault(FAULT_PROTOCOL, FAULTEX_READ_TIMEOUT);
+		return;
+	}
+
+	if(PulseProblem || !LL_GetSafetyState())
+	{
+		CONTROL_FinishedWithProblem(PROBLEM_SAFETY);
+		return;
+	}
+
+	LOGIC_StopPulse();
+	PulsesRemain = 0;
+	LOGIC_State = LS_None;
+	DataTable[REG_OP_RESULT] = Result;
+	CONTROL_SetDeviceState(DS_Ready, SS_None);
+}
+// ----------------------------------------
+
 void LOGIC_Process()
 {
 	if(PulseProblem)
@@ -725,9 +800,12 @@ void LOGIC_Process()
 
 		if(LOGIC_State == LS_None && LOGIC_StateRealTime == LSRT_WaitForConfig && Now >= PulseToPulsePause)
 		{
-			if(!LOGIC_GenerateSyncSequence(MeasurementTrigTime, MeasurementTimeX10))
+			Boolean Started = MeasurementMode == MODE_DVDT_ONLY ? LOGIC_StartDvDtPulse() :
+					LOGIC_GenerateSyncSequence(MeasurementTrigTime, MeasurementTimeX10);
+			if(!Started)
 			{
-				if(!LL_GetSafetyState() || PulseProblem == PROBLEM_SAFETY)
+				if(!LL_GetSafetyState() || PulseProblem == PROBLEM_SAFETY ||
+						(EXTI->PR & (1UL << EXTI_SFTY.Channel)))
 					CONTROL_FinishedWithProblem(PROBLEM_SAFETY);
 				else
 				{
@@ -741,6 +819,12 @@ void LOGIC_Process()
 
 	if(LOGIC_StateRealTime == LSRT_ReadDataReady && LOGIC_State == LS_None)
 	{
+		if(MeasurementMode == MODE_DVDT_ONLY)
+		{
+			BHL_ResetError();
+			LOGIC_ReadDvDtResult();
+			return;
+		}
 		Timeout = CONTROL_TimeCounter + TIMEOUT_HL_LOGIC_SHORT;
 		LOGIC_State = LS_READ_CROVU;
 	}
@@ -847,7 +931,7 @@ void LOGIC_Process()
 		case LS_CFG_CROVU:
 		{
 			if(LOGIC_ExtDeviceState.CROVU.Emulate || MeasurementMode == MODE_QRR_ONLY)
-				LOGIC_State = LS_CFG_FCROVU;
+				LOGIC_State = MeasurementMode == MODE_DVDT_ONLY ? LS_None : LS_CFG_FCROVU;
 			else
 			{
 				Int16U Node = DataTable[REG_CROVU_NODE_ID];
