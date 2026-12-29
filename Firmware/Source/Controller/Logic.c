@@ -2,6 +2,7 @@
 #include "Common.h"
 #include "Controller.h"
 #include "DataTable.h"
+#include "SaveToFlash.h"
 #include "BCCIMHighLevel.h"
 #include "Global.h"
 #include "LowLevel.h"
@@ -374,6 +375,7 @@ Boolean LOGIC_StartMeasurement(Int16U PulseCount, Int16U TrigTime, Boolean TimeX
 			!LOGIC_CheckSettings(PulseSettings, sizeof(PulseSettings) / sizeof(PulseSettings[0])))
 		return FALSE;
 
+	LOGIC_StopPulse();
 	LOGIC_ResetState();
 	CONTROL_ResetData();
 	BHL_ResetError();
@@ -875,6 +877,12 @@ void LOGIC_Process()
 		Int64U Now = CONTROL_TimeCounter;
 		if(Now >= GeneralTimeout)
 		{
+			LOGIC_StopPulse();
+			if(DataTable[REG_DIAG_ALLOW] == 1)
+			{
+				DataTable[REG_LOGIC_STATE] = LOGIC_State;
+				STF_SaveDiagData();
+			}
 			CONTROL_SwitchToFault(FAULT_TIMEOUT_GENERAL);
 			LOGIC_State = LS_Error;
 			return;

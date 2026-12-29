@@ -9,39 +9,26 @@
 #include "LowLevel.h"
 #include "Logic.h"
 #include "BCCIxParams.h"
-#include "math.h"
 #include "Constraints.h"
 #include "JSONDescription.h"
 #include "SaveToFlash.h"
 #include "Delay.h"
+#include "Diagnostic.h"
 #include "SysConfig.h"
-
-// Types
-//
-typedef void (*FUNC_AsyncDelegate)();
-
 
 // Variables
 volatile DeviceState CONTROL_State = DS_None;
 static Boolean CycleActive = false;
 static volatile Boolean SafetyTripPending = false;
 SubState SUB_State = SS_None;
-bool IsImpulse = false;
-bool Diagnostic = false;
-static Boolean RequestSaveToFlash = false;
 
-volatile Int16U CONTROL_PowerValues_Counter = 0;
 volatile Int64U CONTROL_TimeCounter = 0;
-volatile Int64U CONTROL_Timeout = 0;
 volatile Int16U CONTROL_ExtInfoCounter = 0;
-volatile bool CONTROL_SyncTimeoutEvent = false;
-volatile bool CONTROL_OscTurnOnEvent = false;
 
 // Forward functions
 static Boolean CONTROL_DispatchAction(Int16U ActionID, pInt16U pUserError);
 void CONTROL_SetDeviceState(DeviceState NewState, SubState NewSubState);
 void CONTROL_ResetToDefaults();
-void CONTROL_ResetHardware();
 void CONTROL_WatchDogUpdate();
 void CONTROL_InitStoragePointers();
 void CONTROL_InitJSONPointers();
@@ -54,27 +41,29 @@ void CONTROL_Init()
 	Int16U EPIndexes[EP_COUNT] =
 	{
 		EP_Current, EP_Voltage, EP_DIAG1_DevTrig, EP_DIAG2_OSVTime, EP_DIAG3_Irr, EP_DIAG4_Trr,
-		EP_DIAG5_Qrr, EP_DIAG6_Idc, EP_DIAG7_ZeroI, EP_DIAG8_ZeroV, EP_DIAG9_dIdt
+		EP_DIAG5_Qrr, EP_DIAG6_Idc, EP_DIAG7_ZeroI, EP_DIAG8_ZeroV, EP_DIAG9_dIdt, EP_SlaveData
 	};
 	Int16U EPSizes[EP_COUNT] =
 	{
 		SCOPE_VALUES_SIZE, SCOPE_VALUES_SIZE,
 		UNIT_MAX_NUM_OF_PULSES, UNIT_MAX_NUM_OF_PULSES, UNIT_MAX_NUM_OF_PULSES,
 		UNIT_MAX_NUM_OF_PULSES, UNIT_MAX_NUM_OF_PULSES, UNIT_MAX_NUM_OF_PULSES,
-		UNIT_MAX_NUM_OF_PULSES, UNIT_MAX_NUM_OF_PULSES, UNIT_MAX_NUM_OF_PULSES
+		UNIT_MAX_NUM_OF_PULSES, UNIT_MAX_NUM_OF_PULSES, UNIT_MAX_NUM_OF_PULSES,
+		SCOPE_VALUES_SIZE
 	};
 	pInt16U EPCounters[EP_COUNT] =
 	{
 		&CONTROL_Values_1_Counter, &CONTROL_Values_2_Counter,
 		&CONTROL_ValDiag_Counter, &CONTROL_ValDiag_Counter, &CONTROL_ValDiag_Counter,
 		&CONTROL_ValDiag_Counter, &CONTROL_ValDiag_Counter, &CONTROL_ValDiag_Counter,
-		&CONTROL_ValDiag_Counter, &CONTROL_ValDiag_Counter, &CONTROL_ValDiag_Counter
+		&CONTROL_ValDiag_Counter, &CONTROL_ValDiag_Counter, &CONTROL_ValDiag_Counter,
+		&CONTROL_Values_Slave_Counter
 	};
 	pInt16U EPDatas[EP_COUNT] =
 	{
 		CONTROL_Values_1, CONTROL_Values_2, CONTROL_ValDiag[0], CONTROL_ValDiag[1], CONTROL_ValDiag[2],
 		CONTROL_ValDiag[3], CONTROL_ValDiag[4], CONTROL_ValDiag[5], CONTROL_ValDiag[6],
-		CONTROL_ValDiag[7], CONTROL_ValDiag[8]
+		CONTROL_ValDiag[7], CONTROL_ValDiag[8], CONTROL_Values_Slave
 	};
 
 	Int16U FEPIndexes[FEP_COUNT] = {FEP_ExtInfoData};
@@ -107,7 +96,7 @@ void CONTROL_Init()
 
 void CONTROL_ResetToDefaults()
 {
-	CONTROL_ResetHardware();
+	LOGIC_StopPulse();
 	LOGIC_ResetState();
 	CONTROL_ResetData();
 	CONTROL_SetDeviceState(DS_None, SS_None);
@@ -136,17 +125,8 @@ void CONTROL_ResetData()
 	DataTable[REG_SLAVE_FUNC] = 0;
 	DataTable[REG_SLAVE_EXTDATA] = 0;
 
-	Diagnostic = false;
 	DEVPROFILE_ResetScopes(0);
 	DEVPROFILE_ResetEPReadState();
-}
-//-----------------------------------------------
-
-void CONTROL_ResetHardware()
-{
-	LOGIC_StopPulse();
-	CONTROL_SyncTimeoutEvent = false;
-	CONTROL_OscTurnOnEvent = false;
 }
 //-----------------------------------------------
 
@@ -183,6 +163,7 @@ static Boolean CONTROL_DispatchAction(Int16U ActionID, pInt16U pUserError)
 				*pUserError = ERR_OPERATION_BLOCKED;
 			else if(CONTROL_State == DS_None && LOGIC_GetState() == LS_None)
 			{
+				LOGIC_StopPulse();
 				CONTROL_SetDeviceState(DS_PowerOn, SS_None);
 				LOGIC_PowerOnPrepare();
 			}
@@ -228,7 +209,7 @@ static Boolean CONTROL_DispatchAction(Int16U ActionID, pInt16U pUserError)
 		case ACT_DISABLE_POWER:
 			if(CONTROL_State == DS_Ready || CONTROL_State == DS_PowerOn)
 			{
-				CONTROL_ResetHardware();
+				LOGIC_StopPulse();
 				LOGIC_ResetState();
 				CONTROL_SetDeviceState(DS_None, SS_None);
 				LOGIC_PowerOffPrepare();
@@ -253,11 +234,11 @@ static Boolean CONTROL_DispatchAction(Int16U ActionID, pInt16U pUserError)
 			if(CONTROL_State == DS_InProcess || CONTROL_State == DS_PowerOn)
 				CONTROL_FinishedWithProblem(CONTROL_IsSafetyEvent() ? PROBLEM_SAFETY : PROBLEM_MANUAL_STOP);
 			else
-				CONTROL_ResetHardware();
+				LOGIC_StopPulse();
 			break;
 
 		default:
-			return false;
+			return DIAG_DispatchAction(ActionID, pUserError);
 	}
 
 	return true;
@@ -294,13 +275,6 @@ void CONTROL_Idle()
 			}
 		}
 		return;
-	}
-
-	// Проверка флага сохранения во Flash память
-	if (RequestSaveToFlash)
-	{
-		RequestSaveToFlash = false;
-		STF_SaveDiagData();
 	}
 
 	// Обработка мастер-запросов по интерфейсу
@@ -379,11 +353,10 @@ void CONTROL_SafetyTrip()
 void CONTROL_FinishedWithProblem(Int16U Problem)
 {
 	Boolean PowerOn = CONTROL_State == DS_PowerOn;
-	CONTROL_ResetHardware();
+	LOGIC_StopPulse();
 	LOGIC_ResetState();
 	DataTable[REG_OP_RESULT] = OPRESULT_FAIL;
 	DataTable[REG_PROBLEM] = Problem;
-	Diagnostic = false;
 
 	if(PowerOn)
 	{
@@ -404,31 +377,9 @@ void CONTROL_SafetyProcess()
 	if(CONTROL_State == DS_InProcess || CONTROL_State == DS_PowerOn)
 		CONTROL_FinishedWithProblem(PROBLEM_SAFETY);
 	else
-		CONTROL_ResetHardware();
+		LOGIC_StopPulse();
 }
 // ----------------------------------------
-
-void CONTROL_HandleExternalLamp(bool IsImpulse)
-{
-	static Int64U ExternalLampCounter = 0;
-
-	if(CONTROL_State == DS_Fault)
-	{
-		if(++ExternalLampCounter > TIME_FAULT_LED_BLINK)
-		{
-			LL_ExtIndicationToggle();
-			ExternalLampCounter = 0;
-		}
-	}
-	else if(IsImpulse)
-	{
-		LL_ExtIndication(true);
-		ExternalLampCounter = CONTROL_TimeCounter + TIME_EXT_LAMP_ON_STATE;
-	}
-	else if(CONTROL_TimeCounter >= ExternalLampCounter)
-		LL_ExtIndication(false);
-}
-//-----------------------------------------------
 
 void CONTROL_InitStoragePointers()
 {

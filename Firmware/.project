@@ -145,49 +145,9 @@
 			<locationURI>PARENT-2-PROJECT_LOC/hw-STM32-libs/Library/Delay.h</locationURI>
 		</link>
 		<link>
-			<name>Source/Library/ZwADC.c</name>
-			<type>1</type>
-			<locationURI>PARENT-2-PROJECT_LOC/hw-STM32-libs/Library/ZwADC.c</locationURI>
-		</link>
-		<link>
-			<name>Source/Library/ZwADC.h</name>
-			<type>1</type>
-			<locationURI>PARENT-2-PROJECT_LOC/hw-STM32-libs/Library/ZwADC.h</locationURI>
-		</link>
-		<link>
 			<name>Source/Library/ZwBase.h</name>
 			<type>1</type>
 			<locationURI>PARENT-2-PROJECT_LOC/hw-STM32-libs/Library/ZwBase.h</locationURI>
-		</link>
-		<link>
-			<name>Source/Library/ZwCOMP.c</name>
-			<type>1</type>
-			<locationURI>PARENT-2-PROJECT_LOC/hw-STM32-libs/Library/ZwCOMP.c</locationURI>
-		</link>
-		<link>
-			<name>Source/Library/ZwCOMP.h</name>
-			<type>1</type>
-			<locationURI>PARENT-2-PROJECT_LOC/hw-STM32-libs/Library/ZwCOMP.h</locationURI>
-		</link>
-		<link>
-			<name>Source/Library/ZwDAC.c</name>
-			<type>1</type>
-			<locationURI>PARENT-2-PROJECT_LOC/hw-STM32-libs/Library/ZwDAC.c</locationURI>
-		</link>
-		<link>
-			<name>Source/Library/ZwDAC.h</name>
-			<type>1</type>
-			<locationURI>PARENT-2-PROJECT_LOC/hw-STM32-libs/Library/ZwDAC.h</locationURI>
-		</link>
-		<link>
-			<name>Source/Library/ZwDMA.c</name>
-			<type>1</type>
-			<locationURI>PARENT-2-PROJECT_LOC/hw-STM32-libs/Library/ZwDMA.c</locationURI>
-		</link>
-		<link>
-			<name>Source/Library/ZwDMA.h</name>
-			<type>1</type>
-			<locationURI>PARENT-2-PROJECT_LOC/hw-STM32-libs/Library/ZwDMA.h</locationURI>
 		</link>
 		<link>
 			<name>Source/Library/ZwEXTI.c</name>
@@ -270,16 +230,6 @@
 			<locationURI>PARENT-2-PROJECT_LOC/hw-STM32-libs/Library/ZwUSART.h</locationURI>
 		</link>
 		<link>
-			<name>Source/Library/ZwSPI.c</name>
-			<type>1</type>
-			<locationURI>PARENT-2-PROJECT_LOC/hw-STM32-libs/Library/ZwSPI.c</locationURI>
-		</link>
-		<link>
-			<name>Source/Library/ZwSPI.h</name>
-			<type>1</type>
-			<locationURI>PARENT-2-PROJECT_LOC/hw-STM32-libs/Library/ZwSPI.h</locationURI>
-		</link>
-		<link>
 			<name>Source/Library/ZwTIM.c</name>
 			<type>1</type>
 			<locationURI>PARENT-2-PROJECT_LOC/hw-STM32-libs/Library/ZwTIM.c</locationURI>
@@ -288,16 +238,6 @@
 			<name>Source/Library/ZwTIM.h</name>
 			<type>1</type>
 			<locationURI>PARENT-2-PROJECT_LOC/hw-STM32-libs/Library/ZwTIM.h</locationURI>
-		</link>
-		<link>
-			<name>Source/Library/ZwWWDG.c</name>
-			<type>1</type>
-			<locationURI>PARENT-2-PROJECT_LOC/hw-STM32-libs/Library/ZwWWDG.c</locationURI>
-		</link>
-		<link>
-			<name>Source/Library/ZwWWDG.h</name>
-			<type>1</type>
-			<locationURI>PARENT-2-PROJECT_LOC/hw-STM32-libs/Library/ZwWWDG.h</locationURI>
 		</link>
 		<link>
 			<name>Source/Platform/FirmwareInfo.c</name>

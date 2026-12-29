@@ -15,16 +15,6 @@ typedef enum __DeviceState
 	DS_InProcess		= 5
 } DeviceState;
 
-typedef enum __LCSUState
-{
-	LCSU_None = 0,
-	LCSU_Fault = 1,
-	LCSU_Disabled = 2,
-	LCSU_Ready = 3,
-	LCSU_PulseConfigReady = 4,
-	LCSU_InProcess = 5
-} LCSUState;
-
 typedef enum __SubState
 {
 	SS_None = 0,
@@ -50,11 +40,7 @@ typedef enum __SubState
 // Variables
 extern volatile DeviceState CONTROL_State;
 extern volatile Int64U CONTROL_TimeCounter;
-extern volatile Int64U CONTROL_Timeout;
 extern volatile Int16U CONTROL_ExtInfoCounter;
-extern volatile bool CONTROL_SyncTimeoutEvent;
-extern volatile bool CONTROL_OscTurnOnEvent;
-extern bool IsImpulse;
 extern SubState SUB_State;
 
 // Functions
@@ -65,11 +51,9 @@ void CONTROL_FinishedWithProblem(Int16U Problem);
 void CONTROL_SafetyProcess();
 void CONTROL_SafetyTrip();
 bool CONTROL_IsSafetyEvent();
-void CONTROL_HandleExternalLamp(bool IsImpulse);
 void CONTROL_InitJSONPointers();
 void CONTROL_InitStoragePointers();
 void CONTROL_SetDeviceState(DeviceState NewState, SubState NewSubState);
-void CONTROL_ResetHardware();
 void CONTROL_ResetData();
 
 #endif // __CONTROLLER_H

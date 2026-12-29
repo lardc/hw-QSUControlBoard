@@ -128,18 +128,6 @@ void LL_SyncScope(bool State)
 }
 //------------------------------------
 
-void LL_ExtIndication(bool State)
-{
-	GPIO_SetState(GPIO_IND, State);
-}
-//------------------------------------
-
-void LL_ExtIndicationToggle()
-{
-	GPIO_SetState(GPIO_IND, !GPIO_GetState(GPIO_IND));
-}
-//------------------------------------
-
 bool LL_GetSafetyState()
 {
 	return GPIO_GetState(GPIO_SFTY);

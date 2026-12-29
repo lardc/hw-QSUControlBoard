@@ -16,6 +16,7 @@
 #include "ZwUSART.h"
 #include "BCCIMHighLevel.h"
 #include "SaveToFlash.h"
+#include "Logic.h"
 #include "FormatOutputJSON.h"
 #include "MemBuffers.h"
 #include "ZwIWDG.h"
@@ -190,11 +191,10 @@ static Boolean DEVPROFILE_DispatchAction(Int16U ActionID, pInt16U UserError)
 
 	// Передача JSON и данных Flash переиспользует буферы результатов.
 	Boolean OperationActive = CONTROL_State == DS_PowerOn || CONTROL_State == DS_InProcess;
-	if(ActionID == ACT_FLASH_DIAG_SAVE || ActionID == ACT_FLASH_DIAG_ERASE ||
-		((*MaskChangesFlag || OperationActive) && (ActionID == ACT_SAVE_TO_ROM ||
+	if(((*MaskChangesFlag || OperationActive) && (ActionID == ACT_SAVE_TO_ROM ||
 			ActionID == ACT_RESTORE_FROM_ROM || ActionID == ACT_RESET_TO_DEFAULT)) ||
 		(OperationActive && (ActionID == ACT_BOOT_LOADER_REQUEST || ActionID == ACT_FLASH_DIAG_TO_EP ||
-			ActionID == ACT_JSON_TO_EP)))
+			ActionID == ACT_FLASH_DIAG_SAVE || ActionID == ACT_FLASH_DIAG_ERASE || ActionID == ACT_JSON_TO_EP)))
 	{
 		*UserError = ERR_OPERATION_BLOCKED;
 		return TRUE;
@@ -215,7 +215,7 @@ static Boolean DEVPROFILE_DispatchAction(Int16U ActionID, pInt16U UserError)
 			break;
 
 		case ACT_BOOT_LOADER_REQUEST:
-			CONTROL_ResetHardware();
+			LOGIC_StopPulse();
 			BOOT_LOADER_VARIABLE = BOOT_LOADER_REQUEST;
 			break;
 
@@ -239,7 +239,7 @@ static Boolean DEVPROFILE_DispatchAction(Int16U ActionID, pInt16U UserError)
 				DEVPROFILE_ResetScopes(0);
 
 				for(CONTROL_ExtInfoCounter = 0;
-						CONTROL_ExtInfoCounter < VALUES_EXT_INFO_SIZE && MemoryPointer <= FLASH_DIAG_END_ADDR;)
+						CONTROL_ExtInfoCounter < VALUES_EXT_INFO_SIZE && MemoryPointer < FLASH_DIAG_END_ADDR;)
 				{
 					CONTROL_ExtInfoData[CONTROL_ExtInfoCounter++] = NFLASH_ReadWord16(MemoryPointer);
 					MemoryPointer += 2;
