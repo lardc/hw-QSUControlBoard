@@ -5,6 +5,7 @@
 #include "BCCIMHighLevel.h"
 #include "Global.h"
 #include "LowLevel.h"
+#include "MemBuffers.h"
 #include "Board.h"
 #include "Oscilloscope.h"
 #include "Constraints.h"
@@ -768,6 +769,57 @@ static void LOGIC_ReadDvDtResult()
 }
 // ----------------------------------------
 
+static void LOGIC_LogData()
+{
+	Int16U Index = CONTROL_ValDiag_Counter;
+	if(Index >= UNIT_MAX_NUM_OF_PULSES)
+		return;
+
+	const ScopeResult *Result = &LOGIC_ScopeResult;
+	CONTROL_ValDiag[0][Index] = Result->DeviceTriggered ? 1 : 0;
+	CONTROL_ValDiag[1][Index] = CROVU_TrigTime * (TqFastThyristor ? 1 : 10);
+	CONTROL_ValDiag[2][Index] = Result->Irr;
+	CONTROL_ValDiag[3][Index] = Result->Trr;
+	CONTROL_ValDiag[4][Index] = Result->Qrr > INT16U_MAX ? 0 : (Int16U)Result->Qrr;
+	CONTROL_ValDiag[5][Index] = Result->Idc;
+	CONTROL_ValDiag[6][Index] = Result->ZeroI;
+	CONTROL_ValDiag[7][Index] = Result->ZeroV;
+	CONTROL_ValDiag[8][Index] = Result->dIdt;
+	++CONTROL_ValDiag_Counter;
+}
+// ----------------------------------------
+
+static Boolean LOGIC_ReadScopePlots()
+{
+	Int16U CurrentCount = 0, VoltageCount = 0;
+	Boolean ReadOK = OSC_ReadPlot(EP_SCOPE_IDC, CONTROL_Values_1, SCOPE_VALUES_SIZE, &CurrentCount);
+	if(ReadOK && MeasurementMode == MODE_QRR_TQ && CONTROL_State == DS_InProcess &&
+			!PulseProblem && LL_GetSafetyState())
+		ReadOK = OSC_ReadPlot(EP_SCOPE_VD, CONTROL_Values_2, SCOPE_VALUES_SIZE, &VoltageCount);
+
+	if(CONTROL_State != DS_InProcess)
+	{
+		if(CONTROL_State == DS_Fault)
+			LOGIC_State = LS_Error;
+		return FALSE;
+	}
+
+	if(PulseProblem || !LL_GetSafetyState())
+	{
+		CONTROL_FinishedWithProblem(PROBLEM_SAFETY);
+		return FALSE;
+	}
+
+	// Публикуем длины после чтения всех запрошенных массивов.
+	if(ReadOK)
+	{
+		CONTROL_Values_1_Counter = CurrentCount;
+		CONTROL_Values_2_Counter = VoltageCount;
+	}
+	return ReadOK;
+}
+// ----------------------------------------
+
 void LOGIC_Process()
 {
 	if(PulseProblem)
@@ -1152,10 +1204,17 @@ void LOGIC_Process()
 				LOGIC_ScopeResult.DeviceTriggered = !LOGIC_ExtDeviceState.SCOPE.Emulate &&
 						LOGIC_ScopeResult.Vd <= (Int32U)CROVU_Voltage * VD_HYST_MIN / 100;
 
+			if(!LOGIC_ExtDeviceState.SCOPE.Emulate)
+				LOGIC_LogData();
+
 			++DataTable[REG_PULSES_COUNTER];
 			--PulsesRemain;
 			if(MeasurementMode == MODE_QRR_TQ && !MeasurementSinglePulse && !LOGIC_ExtDeviceState.SCOPE.Emulate)
 				Problem = LOGIC_ContinueTqSearch(LOGIC_ScopeResult.DeviceTriggered);
+
+			if(!PulsesRemain && !LOGIC_ExtDeviceState.SCOPE.Emulate && DataTable[REG_DIAG_DISABLE_PLOT_READ] == 0 &&
+					!LOGIC_ReadScopePlots())
+				break;
 
 			if(Problem)
 			{

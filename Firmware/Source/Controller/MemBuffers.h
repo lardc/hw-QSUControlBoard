@@ -13,6 +13,11 @@ extern float MEMBUF_EP_Ug[VALUES_x_SIZE];
 extern float MEMBUF_EP_UgErr[VALUES_x_SIZE];
 extern float MEMBUF_EP_Ig[VALUES_x_SIZE];
 
+extern Int16U CONTROL_Values_1[SCOPE_VALUES_SIZE];
+extern Int16U CONTROL_Values_2[SCOPE_VALUES_SIZE];
+extern Int16U CONTROL_ValDiag[9][UNIT_MAX_NUM_OF_PULSES];
+extern Int16U CONTROL_Values_1_Counter, CONTROL_Values_2_Counter, CONTROL_ValDiag_Counter;
+
 extern volatile float CONTROL_ExtInfoData[VALUES_EXT_INFO_SIZE];
 
 extern float MEMBUF_DMA_Ut[VALUES_POWER_DMA_SIZE];

@@ -5,6 +5,9 @@
 #include "DataTable.h"
 #include "DeviceProfile.h"
 #include "Global.h"
+#include "LowLevel.h"
+
+static Boolean PlotTransferCancelled;
 
 static void OSC_ReportError(Int16U Error, Int16U Function, Int16U Address, Int16U Reason)
 {
@@ -120,11 +123,20 @@ Boolean OSC_ReadResults(ScopeResult *Result)
 }
 // ----------------------------------------
 
+static Boolean OSC_ServicePlotTransfer()
+{
+	DEVPROFILE_ProcessRequestsBCCI();
+	PlotTransferCancelled = CONTROL_State != DS_InProcess || !LL_GetSafetyState();
+	return !PlotTransferCancelled;
+}
+// ----------------------------------------
+
 Boolean OSC_ReadPlot(Int16U Endpoint, pInt16U Data, Int16U Size, pInt16U Count)
 {
+	PlotTransferCancelled = FALSE;
 	Int16U Error = SCCIM_ReadArray16Callback(&DEVICE_RS232_Master_Interface, NODEID_SCCI_SCOPE,
-			Endpoint, Size, Data, Count, &DEVPROFILE_ProcessRequestsBCCI);
-	if(Error)
+			Endpoint, Size, Data, Count, &OSC_ServicePlotTransfer);
+	if(Error && !PlotTransferCancelled && CONTROL_State == DS_InProcess && LL_GetSafetyState())
 		OSC_ReportError(Error, FUNCTION_READ_BLOCK, Endpoint, FAULT_PROTOCOL);
 	return Error == ERR_NO_ERROR;
 }

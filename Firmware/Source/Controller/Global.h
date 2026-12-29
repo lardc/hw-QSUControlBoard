@@ -15,9 +15,10 @@
 #define BCCIM_TIMEOUT_TICKS			1000			// Таймаут BCCI Master, мс
 #define NODEID_SCCI_SCOPE			0				// Адрес осциллографа
 #define EP_WRITE_COUNT				0				// Количество массивов для записи
-#define EP_COUNT					0				// Количество массивов для чтения
+#define EP_COUNT					11				// Осциллограммы и данные по импульсам
 #define FEP_COUNT					1				// Количество массивов для чтения типа float
 #define ENABLE_LOCKING				FALSE			// Защита паролем
+#define SCOPE_VALUES_SIZE			2000			// Отсчёты на одну осциллограмму
 #define VALUES_x_SIZE				75				// Размер выходных массивов
 #define VALUES_EXT_INFO_SIZE		300				// Размер массива диагностических и выходных данных
 

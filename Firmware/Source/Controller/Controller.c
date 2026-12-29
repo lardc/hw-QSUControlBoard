@@ -50,7 +50,33 @@ void CONTROL_InitJSONPointers();
 //
 void CONTROL_Init()
 {
-	// Переменные для конфигурации EndPoint
+	// 16-битные массивы осциллограмм и данных по импульсам.
+	Int16U EPIndexes[EP_COUNT] =
+	{
+		EP_Current, EP_Voltage, EP_DIAG1_DevTrig, EP_DIAG2_OSVTime, EP_DIAG3_Irr, EP_DIAG4_Trr,
+		EP_DIAG5_Qrr, EP_DIAG6_Idc, EP_DIAG7_ZeroI, EP_DIAG8_ZeroV, EP_DIAG9_dIdt
+	};
+	Int16U EPSizes[EP_COUNT] =
+	{
+		SCOPE_VALUES_SIZE, SCOPE_VALUES_SIZE,
+		UNIT_MAX_NUM_OF_PULSES, UNIT_MAX_NUM_OF_PULSES, UNIT_MAX_NUM_OF_PULSES,
+		UNIT_MAX_NUM_OF_PULSES, UNIT_MAX_NUM_OF_PULSES, UNIT_MAX_NUM_OF_PULSES,
+		UNIT_MAX_NUM_OF_PULSES, UNIT_MAX_NUM_OF_PULSES, UNIT_MAX_NUM_OF_PULSES
+	};
+	pInt16U EPCounters[EP_COUNT] =
+	{
+		&CONTROL_Values_1_Counter, &CONTROL_Values_2_Counter,
+		&CONTROL_ValDiag_Counter, &CONTROL_ValDiag_Counter, &CONTROL_ValDiag_Counter,
+		&CONTROL_ValDiag_Counter, &CONTROL_ValDiag_Counter, &CONTROL_ValDiag_Counter,
+		&CONTROL_ValDiag_Counter, &CONTROL_ValDiag_Counter, &CONTROL_ValDiag_Counter
+	};
+	pInt16U EPDatas[EP_COUNT] =
+	{
+		CONTROL_Values_1, CONTROL_Values_2, CONTROL_ValDiag[0], CONTROL_ValDiag[1], CONTROL_ValDiag[2],
+		CONTROL_ValDiag[3], CONTROL_ValDiag[4], CONTROL_ValDiag[5], CONTROL_ValDiag[6],
+		CONTROL_ValDiag[7], CONTROL_ValDiag[8]
+	};
+
 	Int16U FEPIndexes[FEP_COUNT] = {FEP_ExtInfoData};
 	Int16U FEPSized[FEP_COUNT] = {VALUES_EXT_INFO_SIZE};
 	pInt16U FEPCounters[FEP_COUNT] = {(pInt16U)&CONTROL_ExtInfoCounter};
@@ -66,6 +92,7 @@ void CONTROL_Init()
 	
 	// Инициализация device profile
 	DEVPROFILE_Init(&CONTROL_DispatchAction, &CycleActive);
+	DEVPROFILE_InitEPService(EPIndexes, EPSizes, EPCounters, EPDatas);
 	DEVPROFILE_InitFEPService(FEPIndexes, FEPSized, FEPCounters, FEPDatas);
 	
 	// Сброс значений

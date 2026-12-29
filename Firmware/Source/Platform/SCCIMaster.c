@@ -79,7 +79,7 @@ Int16U SCCIM_ReadArray16(pSCCIM_Interface Interface, Int16U NodeID, Int16U Endpo
 // ----------------------------------------
 
 Int16U SCCIM_ReadArray16Callback(pSCCIM_Interface Interface, Int16U NodeID, Int16U Endpoint, Int16U MaxCount,
-		pInt16U Out, pInt16U OutCounter, void (*Callback)(void))
+		pInt16U Out, pInt16U OutCounter, Boolean (*Callback)(void))
 {
 	Int16U result;
 	Int16U i = 0, j;
@@ -106,8 +106,8 @@ Int16U SCCIM_ReadArray16Callback(pSCCIM_Interface Interface, Int16U NodeID, Int1
 		for(j = 0; j < dataCount; ++j)
 			Out[i++] = Interface->MessageBuffer[3 + j];
 
-		if(Callback)
-			Callback();
+		if(Callback && !Callback())
+			return ERR_BLOCKED;
 	}
 
 	*OutCounter = i;

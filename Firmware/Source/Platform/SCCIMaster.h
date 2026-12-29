@@ -37,7 +37,7 @@ Int16U SCCIM_Read16(pSCCIM_Interface Interface, Int16U NodeID, Int16U Address, p
 Int16U SCCIM_ReadArray16(pSCCIM_Interface Interface, Int16U NodeID, Int16U Endpoint, Int16U MaxCount, pInt16U Out,
 		pInt16U OutCounter);
 Int16U SCCIM_ReadArray16Callback(pSCCIM_Interface Interface, Int16U NodeID, Int16U Endpoint, Int16U MaxCount,
-		pInt16U Out, pInt16U OutCounter, void (*Callback)(void));
+		pInt16U Out, pInt16U OutCounter, Boolean (*Callback)(void));
 // Call action
 Int16U SCCIM_Call(pSCCIM_Interface Interface, Int16U NodeID, Int16U Action);
 
