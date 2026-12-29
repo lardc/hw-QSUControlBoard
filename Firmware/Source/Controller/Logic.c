@@ -2,10 +2,10 @@
 #include "Common.h"
 #include "Controller.h"
 #include "DataTable.h"
-#include "DeviceProfile.h"
 #include "BCCIMHighLevel.h"
 #include "Global.h"
 #include "LowLevel.h"
+#include "Oscilloscope.h"
 
 volatile ExternalDeviceState LOGIC_ExtDeviceState;
 volatile DeviceSubState LOGIC_StateRealTime = LSRT_None;
@@ -15,6 +15,7 @@ static Int64U Timeout, TimerNewTry;
 static DRCUConfig DRCUSettings;
 static Int16U MeasurementMode, CROVU_Voltage, CROVU_VoltageRate, FCROVU_IShortCircuit;
 static Boolean CROVU_StartConfig;
+ScopeResult LOGIC_ScopeResult;
 
 static volatile Int16U PulseProblem;
 static Int16U DriverOffTicks, PlateTicks, ReverseStopTicks;
@@ -229,6 +230,7 @@ void LOGIC_RealTime()
 
 void LOGIC_ResetState()
 {
+	LOGIC_ScopeResult = (ScopeResult){0};
 	PulseProblem = PROBLEM_NONE;
 	LOGIC_StateRealTime = LSRT_None;
 	LOGIC_RealTimeCounter = 0;
@@ -314,8 +316,7 @@ static Boolean LOGIC_UpdateDeviceState(Boolean PowerOn)
 		return TRUE;
 
 	Int16U State;
-	Int16U Error = SCCIM_Read16(&DEVICE_RS232_Master_Interface, NODEID_SCCI_SCOPE, COMM_REG_DEV_STATE, &State);
-	if(Error == ERR_NO_ERROR)
+	if(OSC_ReadState(&State, PowerOn))
 	{
 		LOGIC_ExtDeviceState.SCOPE.State = State;
 		TimerNewTry = 0;
@@ -328,31 +329,10 @@ static Boolean LOGIC_UpdateDeviceState(Boolean PowerOn)
 	}
 	else
 	{
-		CONTROL_SwitchToFault(FAULT_PROTOCOL);
-		DataTable[REG_SLAVE_ERR] = Error;
-		DataTable[REG_SLAVE_DEVICE] = NODEID_SCCI_SCOPE;
-		DataTable[REG_SLAVE_FUNC] = FUNCTION_READ;
-		DataTable[REG_SLAVE_EXTDATA] = COMM_REG_DEV_STATE;
 		LOGIC_State = LS_Error;
 		return FALSE;
 	}
 	return TRUE;
-}
-// ----------------------------------------
-
-static Boolean LOGIC_ScopeCall(Int16U Action)
-{
-	Int16U Error = SCCIM_Call(&DEVICE_RS232_Master_Interface, NODEID_SCCI_SCOPE, Action);
-	if(Error == ERR_NO_ERROR)
-		return TRUE;
-
-	CONTROL_SwitchToFault(FAULT_PROTOCOL);
-	DataTable[REG_SLAVE_ERR] = Error;
-	DataTable[REG_SLAVE_DEVICE] = NODEID_SCCI_SCOPE;
-	DataTable[REG_SLAVE_FUNC] = FUNCTION_CALL;
-	DataTable[REG_SLAVE_EXTDATA] = Action;
-	LOGIC_State = LS_Error;
-	return FALSE;
 }
 // ----------------------------------------
 
@@ -367,16 +347,18 @@ void LOGIC_Process()
 		return;
 	}
 
-	if(LOGIC_State == LS_None || LOGIC_State == LS_Error || LOGIC_State == LS_WaitCommutation)
-		return;
+	if(LOGIC_StateRealTime == LSRT_ReadDataReady && LOGIC_State == LS_None)
+	{
+		Timeout = CONTROL_TimeCounter + TIMEOUT_HL_LOGIC_SHORT;
+		LOGIC_State = LS_READ_SCOPE;
+	}
 
-	// Настройка реального осциллографа в LS_CFG_SCOPE пока не перенесена.
-	if(LOGIC_State == LS_CFG_SCOPE && !LOGIC_ExtDeviceState.SCOPE.Emulate)
+	if(LOGIC_State == LS_None || LOGIC_State == LS_Error || LOGIC_State == LS_WaitCommutation)
 		return;
 
 	Boolean PowerOn = LOGIC_State >= LS_PON_CROVU && LOGIC_State <= LS_PON_WaitStates;
 	BHL_ResetError();
-	if(!LOGIC_UpdateDeviceState(PowerOn))
+	if(LOGIC_State != LS_READ_SCOPE && !LOGIC_UpdateDeviceState(PowerOn))
 	{
 		if(LOGIC_State != LS_Error)
 		{
@@ -406,8 +388,10 @@ void LOGIC_Process()
 
 		case LS_CLR_SCOPE:
 			if(LOGIC_ExtDeviceState.SCOPE.Emulate || LOGIC_ExtDeviceState.SCOPE.State != CDS_Fault ||
-					LOGIC_ScopeCall(COMM_ACT_FAULT_CLEAR))
+					OSC_Call(COMM_ACT_FAULT_CLEAR, FALSE))
 				LOGIC_State = LS_None;
+			else
+				LOGIC_State = LS_Error;
 			break;
 
 		case LS_PON_CROVU:
@@ -436,8 +420,11 @@ void LOGIC_Process()
 				switch(LOGIC_ExtDeviceState.SCOPE.State)
 				{
 					case CDS_Fault:
-						if(!LOGIC_ScopeCall(COMM_ACT_FAULT_CLEAR))
+						if(!OSC_Call(COMM_ACT_FAULT_CLEAR, FALSE))
+						{
+							LOGIC_State = LS_Error;
 							return;
+						}
 						break;
 					case CDS_Disabled:
 						CONTROL_SwitchToFault(FAULT_LOGIC_SCOPE);
@@ -445,8 +432,11 @@ void LOGIC_Process()
 						LOGIC_State = LS_Error;
 						return;
 					case CDS_InProcess:
-						if(!LOGIC_ScopeCall(ACT_SCOPE_STOP_TEST))
+						if(!OSC_Call(ACT_SCOPE_STOP_TEST, FALSE))
+						{
+							LOGIC_State = LS_Error;
 							return;
+						}
 						break;
 				}
 			}
@@ -509,6 +499,36 @@ void LOGIC_Process()
 			break;
 
 		case LS_CFG_SCOPE:
+			if(!LOGIC_ExtDeviceState.SCOPE.Emulate)
+			{
+				if(CONTROL_TimeCounter >= Timeout)
+				{
+					CONTROL_SwitchToFault(FAULT_LOGIC_SCOPE);
+					DataTable[REG_FAULT_REASON_EXT] = FAULTEX_CFG_TIMEOUT;
+					LOGIC_State = LS_Error;
+					break;
+				}
+
+				Int16U ScopeState = LOGIC_ExtDeviceState.SCOPE.State;
+				if(ScopeState != CDS_None && ScopeState != CDS_InProcess)
+					break;
+
+				// Номинальные скорости спада Qrrtq в А/мкс ×10.
+				static const Int16U FallRates[] = {10, 15, 20, 50, 100, 150, 200, 300, 500, 600, 1000};
+				const Int16U Last = sizeof(FallRates) / sizeof(FallRates[0]) - 1;
+				Int16U RateIndex = DRCUSettings.CurrentRateNum;
+				Int16U FallRate = FallRates[RateIndex < Last ? RateIndex : Last];
+				Int16U SamplingTime = (Int32U)DRCUSettings.Current * 10 / FallRate;
+				DataTable[REG_DBG_WRITE_SAMLING_TIME] = SamplingTime;
+
+				if((ScopeState == CDS_InProcess && !OSC_Call(ACT_SCOPE_STOP_TEST, FALSE)) ||
+						!OSC_Configure(MeasurementMode, DRCUSettings.Current, SamplingTime))
+				{
+					LOGIC_State = LS_Error;
+					break;
+				}
+			}
+
 			Timeout = CONTROL_TimeCounter + TIMEOUT_HL_LOGIC;
 			LOGIC_State = LS_CFG_WaitStates;
 			break;
@@ -540,9 +560,47 @@ void LOGIC_Process()
 
 		case LS_POFF_SCOPE:
 			if(LOGIC_ExtDeviceState.SCOPE.Emulate || LOGIC_ExtDeviceState.SCOPE.State != CDS_InProcess ||
-					LOGIC_ScopeCall(ACT_SCOPE_STOP_TEST))
+					OSC_Call(ACT_SCOPE_STOP_TEST, FALSE))
 				LOGIC_State = LS_None;
+			else
+				LOGIC_State = LS_Error;
 			break;
+
+		case LS_READ_SCOPE:
+		{
+			if(LOGIC_ExtDeviceState.SCOPE.Emulate)
+				LOGIC_ScopeResult = (ScopeResult){0};
+			else
+			{
+				if(CONTROL_TimeCounter >= Timeout)
+				{
+					CONTROL_SwitchToFault(FAULT_LOGIC_SCOPE);
+					DataTable[REG_FAULT_REASON_EXT] = FAULTEX_READ_TIMEOUT;
+					LOGIC_State = LS_Error;
+					break;
+				}
+
+				Int16U ScopeState;
+				if(!OSC_ReadState(&ScopeState, FALSE))
+				{
+					LOGIC_State = LS_Error;
+					break;
+				}
+				LOGIC_ExtDeviceState.SCOPE.State = ScopeState;
+				if(ScopeState != CDS_None)
+					break;
+
+				if(!OSC_ReadResults(&LOGIC_ScopeResult))
+				{
+					LOGIC_State = LS_Error;
+					break;
+				}
+			}
+
+			LOGIC_StateRealTime = LSRT_None;
+			LOGIC_State = LS_None;
+			break;
+		}
 
 		default:
 			break;

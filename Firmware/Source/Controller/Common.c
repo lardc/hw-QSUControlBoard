@@ -6,8 +6,7 @@
 #include "DataTable.h"
 #include "DeviceObjectDictionary.h"
 #include "Controller.h"
-#include "DeviceProfile.h"
-#include "Global.h"
+#include "Oscilloscope.h"
 
 // Forward functions
 static void CMN_WaitNodesReadyX(Int64U TimeCounter, Int64U Timeout, volatile ExternalDeviceState *FullStateStorage,
@@ -208,7 +207,7 @@ static void CMN_WaitNodesReadyX(Int64U TimeCounter, Int64U Timeout, volatile Ext
 	}
 
 	if(!FullStateStorage->SCOPE.Emulate)
-		SCCIM_Call(&DEVICE_RS232_Master_Interface, NODEID_SCCI_SCOPE, ACT_SCOPE_STOP_TEST);
+		OSC_Call(ACT_SCOPE_STOP_TEST, TRUE);
 
 	if(!ReadyCROVU)
 		CONTROL_SwitchToFault(FAULT_LOGIC_CROVU);

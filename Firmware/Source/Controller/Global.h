@@ -32,6 +32,7 @@
 // Временные параметры
 #define TIMEOUT_HL_LOGIC			100000			// Ожидание настройки узлов, мс
 #define TIMEOUT_HL_PRE_CONF_LOGIC	600000			// Ожидание готовности до настройки, мс
+#define TIMEOUT_HL_LOGIC_SHORT		2000			// Ожидание результатов, мс
 #define TIMEOUT_HL_LOGIC_POWER_ON	300000			// Ожидание включения узлов, мс
 #define TIME_LED_BLINK				500				// Период моргания светодиода на плате (в мс)
 #define TIME_LCSU_UPDATE			10				// Период опроса силовых ячеек (в мс)

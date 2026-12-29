@@ -4,6 +4,7 @@
 // Include
 //
 #include "stdinc.h"
+#include "Oscilloscope.h"
 
 // Definitions
 //
@@ -38,7 +39,9 @@ typedef enum __LogicState
 	LS_POFF_FCROVU,
 	LS_POFF_DCU,
 	LS_POFF_RCU			= 405,
-	LS_POFF_SCOPE		= 409
+	LS_POFF_SCOPE		= 409,
+	//
+	LS_READ_SCOPE		= 505
 } LogicState;
 
 typedef enum __DeviceSubState
@@ -70,6 +73,7 @@ typedef struct __ExternalDeviceState
 } ExternalDeviceState;
 
 extern volatile ExternalDeviceState LOGIC_ExtDeviceState;
+extern ScopeResult LOGIC_ScopeResult;
 extern volatile DeviceSubState LOGIC_StateRealTime;
 extern volatile Int32U LOGIC_RealTimeCounter;
 
