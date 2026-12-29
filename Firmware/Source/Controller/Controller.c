@@ -25,7 +25,6 @@ DeviceState CONTROL_State = DS_None;
 static Boolean CycleActive = false;
 SubState SUB_State = SS_None;
 bool IsImpulse = false;
-static Int16U GateValues_Counter;
 bool Diagnostic = false;
 static Boolean RequestSaveToFlash = false;
 
@@ -52,22 +51,15 @@ void CONTROL_InitJSONPointers();
 void CONTROL_Init()
 {
 	// Переменные для конфигурации EndPoint
-	Int16U FEPIndexes[FEP_COUNT] = {EP_IT, EP_UT, EP_UG, EP_UG_ERR, EP_IG, EP_UT2, EP_ExtInfoData};
+	Int16U FEPIndexes[FEP_COUNT] = {FEP_ExtInfoData};
+	Int16U FEPSized[FEP_COUNT] = {VALUES_EXT_INFO_SIZE};
+	pInt16U FEPCounters[FEP_COUNT] = {(pInt16U)&CONTROL_ExtInfoCounter};
+	pFloat32 FEPDatas[FEP_COUNT] = {(pFloat32)CONTROL_ExtInfoData};
 
-	Int16U FEPSized[FEP_COUNT] = {VALUES_x_SIZE, VALUES_x_SIZE, VALUES_x_SIZE, VALUES_x_SIZE, VALUES_x_SIZE, VALUES_x_SIZE, VALUES_EXT_INFO_SIZE};
-
-	pInt16U FEPCounters[FEP_COUNT] = {(pInt16U)&CONTROL_PowerValues_Counter, (pInt16U)&CONTROL_PowerValues_Counter,
-			(pInt16U)&GateValues_Counter, (pInt16U)&GateValues_Counter, (pInt16U)&GateValues_Counter,
-			(pInt16U)&CONTROL_PowerValues_Counter, (pInt16U)&CONTROL_ExtInfoCounter};
-
-	pFloat32 FEPDatas[FEP_COUNT] = {(pFloat32)MEMBUF_EP_It, (pFloat32)MEMBUF_EP_Ut, (pFloat32)MEMBUF_EP_Ug,
-			(pFloat32)MEMBUF_EP_UgErr, (pFloat32)MEMBUF_EP_Ig, (pFloat32)MEMBUF_EP_Ut_Ch2, (pFloat32)&CONTROL_ExtInfoData};
-	
 	// Конфигурация сервиса работы DataTable и EEPROM
 	EPROMServiceConfig EPROMService = {(FUNC_EPROM_WriteValues)&NFLASH_WriteDT, (FUNC_EPROM_ReadValues)&NFLASH_ReadDT};
 	
-	// До переноса словаря QSU не восстанавливаем настройки SVTU из Flash.
-	DT_Init(EPROMService, true);
+	DT_Init(EPROMService, false);
 
 	// Инициализация функций связанных с CAN NodeID
 	DT_SaveFirmwareInfo(CAN_SLAVE_NID, CAN_MASTER_NID);
@@ -82,6 +74,7 @@ void CONTROL_Init()
 
 	// Инициализация указателей на сохраняемые данные
 	CONTROL_InitStoragePointers();
+	CONTROL_InitJSONPointers();
 }
 //-----------------------------------------------
 
@@ -95,21 +88,25 @@ void CONTROL_ResetToDefaults()
 
 void CONTROL_ResetData()
 {
-	DataTable[REG_FAULT_REASON] = DF_NONE;
-	DataTable[REG_DISABLE_REASON] = DF_NONE;
+	DataTable[REG_FAULT_REASON] = FAULT_NONE;
+	DataTable[REG_DISABLE_REASON] = DISABLE_NONE;
 	DataTable[REG_WARNING] = WARNING_NONE;
 	DataTable[REG_PROBLEM] = PROBLEM_NONE;
 	DataTable[REG_OP_RESULT] = OPRESULT_NONE;
 
-	DataTable[REG_RESULT_UT] = 0;
-	DataTable[REG_RESULT_IT] = 0;
-	DataTable[REG_RESULT_UG] = 0;
-	DataTable[REG_RESULT_IG] = 0;
+	DataTable[REG_FAULT_REASON_EXT] = FAULTEX_NONE;
+	DataTable[REG_PULSES_COUNTER] = 0;
+	DataTable[REG_LOGIC_STATE] = 0;
+	for(Int16U i = REG_RES_TS; i <= REG_RES_QRR_INT_32B; ++i)
+		DataTable[i] = 0;
+	DataTable[REG_EP_ELEMENT_FRACT] = 0;
+	DataTable[REG_EP_STEP_FRACT_CNT] = 0;
+	DataTable[REG_RES_REVVOLT] = 0;
 
-	DataTable[REG_BHL_ERROR_CODE] = 0;
-	DataTable[REG_BHL_DEVICE] = 0;
-	DataTable[REG_BHL_FUNCTION] = 0;
-	DataTable[REG_BHL_EXT_DATA] = 0;
+	DataTable[REG_SLAVE_ERR] = 0;
+	DataTable[REG_SLAVE_DEVICE] = 0;
+	DataTable[REG_SLAVE_FUNC] = 0;
+	DataTable[REG_SLAVE_EXTDATA] = 0;
 
 	Diagnostic = false;
 	DEVPROFILE_ResetScopes(0);
@@ -133,10 +130,9 @@ static Boolean CONTROL_DispatchAction(Int16U ActionID, pInt16U pUserError)
 	{
 		// Запуск запрещён до переноса автомата и проверки блокировок QSU.
 		case ACT_ENABLE_POWER:
-		case ACT_START_TEST:
-		case ACT_START_PMXU_DIAG:
-		case ACT_START_SELF_TEST:
-		case ACT_START_DIAGNOSTIC:
+		case ACT_START:
+		case ACT_SINGLE_START:
+		case ACT_COMMUTATION_FORCED_ON:
 			*pUserError = ERR_OPERATION_BLOCKED;
 			break;
 
@@ -146,20 +142,20 @@ static Boolean CONTROL_DispatchAction(Int16U ActionID, pInt16U pUserError)
 				CONTROL_SetDeviceState(DS_None, SS_None);
 			break;
 
-		case ACT_FAULT_CLEAR:
+		case ACT_CLR_FAULT:
 			{
 				if(CONTROL_State == DS_Fault)
 					CONTROL_ResetToDefaults();
 			}
 			break;
 			
-		case ACT_WARNING_CLEAR:
+		case ACT_CLR_WARNING:
 			DataTable[REG_WARNING] = 0;
 			break;
 			
-		case ACT_STOP_TEST:
+		case ACT_STOP:
 			if(CONTROL_State == DS_InProcess)
-				CONTROL_FinishedWithProblem(PROBLEM_FORCED_STOP);
+				CONTROL_FinishedWithProblem(PROBLEM_MANUAL_STOP);
 			else
 				CONTROL_ResetHardware();
 			break;
@@ -195,13 +191,13 @@ void CONTROL_SwitchToFault(Int16U Reason)
 {
 	CONTROL_ResetToDefaults();
 
-	if(Reason == DF_INTERFACE || Reason == DF_MXU_INTERFACE)
+	if(Reason == FAULT_PROTOCOL)
 	{
 		BHLError Error = BHL_GetError();
-		DataTable[REG_BHL_ERROR_CODE] = Error.ErrorCode;
-		DataTable[REG_BHL_DEVICE] = Error.Device;
-		DataTable[REG_BHL_FUNCTION] = Error.Func;
-		DataTable[REG_BHL_EXT_DATA] = Error.ExtData;
+		DataTable[REG_SLAVE_ERR] = Error.ErrorCode;
+		DataTable[REG_SLAVE_DEVICE] = Error.Device;
+		DataTable[REG_SLAVE_FUNC] = Error.Func;
+		DataTable[REG_SLAVE_EXTDATA] = Error.ExtData;
 	}
 	
 	CONTROL_SetDeviceState(DS_Fault, SS_None);
@@ -215,8 +211,8 @@ void CONTROL_SetDeviceState(DeviceState NewState, SubState NewSubState)
 	CONTROL_State = NewState;
 	DataTable[REG_DEV_STATE] = NewState;
 	
+	// REG_LOGIC_STATE заполняет автомат измерений Qrrtq, независимо от SUB_State.
 	SUB_State = NewSubState;
-	DataTable[REG_SUB_STATE] = NewSubState;
 }
 //-----------------------------------------------
 
@@ -259,92 +255,51 @@ void CONTROL_HandleExternalLamp(bool IsImpulse)
 {
 	static Int64U ExternalLampCounter = 0;
 
-	if(DataTable[REG_LAMP_CTRL])
+	if(CONTROL_State == DS_Fault)
 	{
-		if(CONTROL_State == DS_Fault)
+		if(++ExternalLampCounter > TIME_FAULT_LED_BLINK)
 		{
-			if(++ExternalLampCounter > TIME_FAULT_LED_BLINK)
-			{
-				LL_ExtIndicationToggle();
-				ExternalLampCounter = 0;
-			}
+			LL_ExtIndicationToggle();
+			ExternalLampCounter = 0;
 		}
-		else
-			{
-				if(IsImpulse)
-				{
-					LL_ExtIndication(true);
-					ExternalLampCounter = CONTROL_TimeCounter + TIME_EXT_LAMP_ON_STATE;
-				}
-				else
-				{
-					if(CONTROL_TimeCounter >= ExternalLampCounter)
-						LL_ExtIndication(false);
-				}
-			}
 	}
+	else if(IsImpulse)
+	{
+		LL_ExtIndication(true);
+		ExternalLampCounter = CONTROL_TimeCounter + TIME_EXT_LAMP_ON_STATE;
+	}
+	else if(CONTROL_TimeCounter >= ExternalLampCounter)
+		LL_ExtIndication(false);
 }
 //-----------------------------------------------
 
 void CONTROL_InitStoragePointers()
 {
-	STF_AssignPointer(0, (Int32U)&DataTable[REG_IT_SETPOINT]);
-	STF_AssignPointer(1, (Int32U)&DataTable[REG_UG_SETPOINT]);
-
-	STF_AssignPointer(2, (Int32U)&DataTable[REG_DEV_STATE]);
-	STF_AssignPointer(3, (Int32U)&DataTable[REG_FAULT_REASON]);
-	STF_AssignPointer(4, (Int32U)&DataTable[REG_DISABLE_REASON]);
-	STF_AssignPointer(5, (Int32U)&DataTable[REG_WARNING]);
-	STF_AssignPointer(6, (Int32U)&DataTable[REG_PROBLEM]);
-	STF_AssignPointer(7, (Int32U)&DataTable[REG_OP_RESULT]);
-	STF_AssignPointer(8, (Int32U)&DataTable[REG_SELF_TEST_OP_RESULT]);
-	STF_AssignPointer(9, (Int32U)&DataTable[REG_SUB_STATE]);
-
-	STF_AssignPointer(10, (Int32U)MEMBUF_EP_It);
-	STF_AssignPointer(11, (Int32U)MEMBUF_EP_Ut);
-	STF_AssignPointer(12, (Int32U)MEMBUF_EP_Ug);
-	STF_AssignPointer(13, (Int32U)MEMBUF_EP_UgErr);
-	STF_AssignPointer(14, (Int32U)MEMBUF_EP_Ig);
-
-	STF_AssignPointer(15, (Int32U)&CONTROL_PowerValues_Counter);
-	STF_AssignPointer(16, (Int32U)&GateValues_Counter);
+	STF_AssignPointer(0, (Int32U)&DataTable[REG_DEV_STATE]);
+	STF_AssignPointer(1, (Int32U)&DataTable[REG_FAULT_REASON]);
+	STF_AssignPointer(2, (Int32U)&DataTable[REG_DISABLE_REASON]);
+	STF_AssignPointer(3, (Int32U)&DataTable[REG_WARNING]);
+	STF_AssignPointer(4, (Int32U)&DataTable[REG_PROBLEM]);
+	STF_AssignPointer(5, (Int32U)&DataTable[REG_FAULT_REASON_EXT]);
+	STF_AssignPointer(6, (Int32U)&DataTable[REG_OP_RESULT]);
+	STF_AssignPointer(7, (Int32U)&DataTable[REG_PULSES_COUNTER]);
+	STF_AssignPointer(8, (Int32U)&DataTable[REG_LOGIC_STATE]);
+	STF_AssignPointer(9, (Int32U)&DataTable[REG_SLAVE_DEVICE]);
+	STF_AssignPointer(10, (Int32U)&DataTable[REG_SLAVE_FUNC]);
+	STF_AssignPointer(11, (Int32U)&DataTable[REG_SLAVE_ERR]);
+	STF_AssignPointer(12, (Int32U)&DataTable[REG_SLAVE_EXTDATA]);
 }
 //-----------------------------------------------
 
 void CONTROL_InitJSONPointers()
 {
-	Utm1Min = DataTable[REG_UT_MIN] ? DataTable[REG_UT_MIN] : UT_MIN_VALUE;
-	Utm1Max = DataTable[REG_UT_MAX] ? DataTable[REG_UT_MAX] : UT_MAX_VALUE;
-
-	Utm2Min = DataTable[REG_UT_MAX] ? DataTable[REG_UT_MAX] : UT_MAX_VALUE;
-	Utm2Max = DataTable[REG_UT2_MAX];
-
-	ItmSetMin = DataTable[REG_IT_MIN] ? DataTable[REG_IT_MIN] : IT_MIN_VALUE;
-	ItmSetMax = DataTable[REG_IT_MAX] ? DataTable[REG_IT_MAX] : IT_MAX_VALUE;
-
-	ItmMeas1Min = DataTable[REG_IT_MIN] ? DataTable[REG_IT_MIN] : IT_MIN_VALUE;
-	ItmMeas1Max = DataTable[REG_I_R0_THRESHOLD];
-
-	ItmMeas2Min = DataTable[REG_I_R0_THRESHOLD];
-	ItmMeas2Max = DataTable[REG_IT_MAX] ? DataTable[REG_IT_MAX] : IT_MAX_VALUE;
-
-	Utm2Active = DataTable[REG_UT2_MAX] ? 1 : 0;
-
-	JSON_AssignPointer(0, &Utm1Min);
-	JSON_AssignPointer(1, &Utm1Max);
-
-	JSON_AssignPointer(2, &Utm2Active);
-
-	JSON_AssignPointer(3, &Utm2Min);
-	JSON_AssignPointer(4, &Utm2Max);
-
-	JSON_AssignPointer(5, &ItmSetMin);
-	JSON_AssignPointer(6, &ItmSetMax);
-
-	JSON_AssignPointer(7, &ItmMeas1Min);
-	JSON_AssignPointer(8, &ItmMeas1Max);
-
-	JSON_AssignPointer(9, &ItmMeas2Min);
-	JSON_AssignPointer(10, &ItmMeas2Max);
+	JSON_AssignPointer(0, (void*)&Constraint[REG_DIRECT_CURRENT].Min);
+	JSON_AssignPointer(1, (void*)&Constraint[REG_DIRECT_CURRENT].Max);
+	JSON_AssignPointer(2, (void*)&Constraint[REG_DCU_PULSE_WIDTH].Min);
+	JSON_AssignPointer(3, (void*)&Constraint[REG_DCU_PULSE_WIDTH].Max);
+	JSON_AssignPointer(4, (void*)&Constraint[REG_OFF_STATE_VOLTAGE].Min);
+	JSON_AssignPointer(5, (void*)&Constraint[REG_OFF_STATE_VOLTAGE].Max);
+	JSON_AssignPointer(6, (void*)&Constraint[REG_OSV_RATE].Min);
+	JSON_AssignPointer(7, (void*)&Constraint[REG_OSV_RATE].Max);
 }
-//------------------------------------------
+//-----------------------------------------------

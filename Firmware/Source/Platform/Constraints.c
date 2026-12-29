@@ -3,66 +3,66 @@
 
 // Constants
 const TableItemConstraint Constraint[DATA_TABLE_WP_START] = {
-		{COEF_P2_MIN, COEF_P2_MAX, COEF_P2_DEF},								// 0
-		{COEF_P1_MIN, COEF_P1_MAX, COEF_P1_DEF},								// 1
-		{COEF_P0_MIN, COEF_P0_MAX, COEF_P0_DEF},								// 2
-		{COEF_K_MIN, COEF_K_MAX, COEF_IT_R0_K_DEF},								// 3
-		{COEF_B_MIN, COEF_B_MAX, COEF_IT_R0_B_DEF},								// 4
-		{COEF_P2_MIN, COEF_P2_MAX, COEF_P2_DEF},								// 5
-		{COEF_P1_MIN, COEF_P1_MAX, COEF_P1_DEF},								// 6
-		{COEF_P0_MIN, COEF_P0_MAX, COEF_P0_DEF},								// 7
-		{COEF_K_MIN, COEF_K_MAX, COEF_IT_R1_K_DEF},								// 8
-		{COEF_B_MIN, COEF_B_MAX, COEF_IT_R1_B_DEF},								// 9
-		{COEF_P2_MIN, COEF_P2_MAX, COEF_P2_DEF},								// 10
-		{COEF_P1_MIN, COEF_P1_MAX, COEF_P1_DEF},								// 11
-		{COEF_P0_MIN, COEF_P0_MAX, COEF_P0_DEF},								// 12
-		{COEF_K_MIN, COEF_K_MAX, COEF_UT_K_DEF},								// 13
-		{COEF_B_MIN, COEF_B_MAX, COEF_UT_B_DEF},								// 14
-		{COEF_P2_MIN, COEF_P2_MAX, COEF_P2_DEF},								// 15
-		{COEF_P1_MIN, COEF_P1_MAX, COEF_P1_DEF},								// 16
-		{COEF_P0_MIN, COEF_P0_MAX, COEF_P0_DEF},								// 17
-		{COEF_K_MIN, COEF_K_MAX, COEF_UG_K_DEF},								// 18
-		{COEF_B_MIN, COEF_B_MAX, COEF_UG_B_DEF},								// 19
-		{COEF_P2_MIN, COEF_P2_MAX, COEF_P2_DEF},								// 20
-		{COEF_P1_MIN, COEF_P1_MAX, COEF_P1_DEF},								// 21
-		{COEF_P0_MIN, COEF_P0_MAX, COEF_P0_DEF},								// 22
-		{COEF_K_MIN, COEF_K_MAX, COEF_UG_SET_K_DEF},							// 23
-		{COEF_B_MIN, COEF_B_MAX, COEF_UG_SET_B_DEF},							// 24
-		{COEF_P2_MIN, COEF_P2_MAX, COEF_P2_DEF},								// 25
-		{COEF_P1_MIN, COEF_P1_MAX, COEF_P1_DEF},								// 26
-		{COEF_P0_MIN, COEF_P0_MAX, COEF_P0_DEF},								// 27
-		{COEF_K_MIN, COEF_K_MAX, COEF_IG_K_DEF},								// 28
-		{COEF_B_MIN, COEF_B_MAX, COEF_IG_B_DEF},								// 29
-		{COEF_P2_MIN, COEF_P2_MAX, COEF_P2_DEF},								// 30
-		{COEF_P1_MIN, COEF_P1_MAX, COEF_P1_DEF},								// 31
-		{COEF_P0_MIN, COEF_P0_MAX, COEF_P0_DEF},								// 32
-		{REGULATOR_QP_MIN, REGULATOR_QP_MAX, REGULATOR_QP_DEF},					// 33
-		{REGULATOR_QI_MIN, REGULATOR_QI_MAX, REGULATOR_QI_DEF},					// 34
-		{REGULATOR_QIMAX_MIN, REGULATOR_QIMAX_MAX, REGULATOR_QIMAX_DEF},		// 35
-		{ALLOWED_ERR_MIN, ALLOWED_ERR_MAX, ALLOWED_ERR_DEF},					// 36
-		{FOLLOWING_ERR_CNT_MIN, FOLLOWING_ERR_CNT_MAX, FOLLOWING_ERR_CNT_DEF},	// 37
-		{NO, YES, NO},															// 38
-		{LCSU_CURRENT_MIN, LCSU_CURRENT_MAX, LCSU_CURRENT_DEF},					// 39
-		{LCSU_START_NID_MIN, LCSU_START_NID_MAX, LCSU_START_NID_DEF},			// 40
-		{LONG_TIMEOUT_MIN, LONG_TIMEOUT_MAX, LONG_TIMEOUT_DEF},					// 41
-		{UG_EDGE_TIME_MIN, UG_EDGE_TIME_MAX, UG_EDGE_TIME_DEF},					// 42
-		{NO, YES, NO},															// 43
-		{R_SHUNT_MIN, R_SHUNT_MAX, R_SHUNT_DEF},								// 44
-		{I_THRESHOLD_MIN, I_THRESHOLD_MAX, I_THRESHOLD_DEF},					// 45
-		{IG_THRESHOLD_MIN, IG_THRESHOLD_MAX, IG_THRESHOLD_DEF},					// 46
-		{MSR_DELAY_MIN, MSR_DELAY_MAX, MSR_DELAY_DEF},							// 47
-		{MSR_TIME_MIN, MSR_TIME_MAX, MSR_TIME_DEF},								// 48
-		{NO, YES, NO},															// 49
-		{COEF_P2_MIN, COEF_P2_MAX, COEF_P2_DEF},								// 50
-		{COEF_P1_MIN, COEF_P1_MAX, COEF_P1_DEF},								// 51
-		{COEF_P0_MIN, COEF_P0_MAX, COEF_P0_DEF},								// 52
+		{NO, YES, NO},															// 0
+		{NO, YES, NO},															// 1
+		{NO, YES, NO},															// 2
+		{0, 0, 0},																// 3
+		{0, 0, 0},																// 4
+		{NO, YES, NO},															// 5
+		{0, 0, 0},																// 6
+		{0, 0, 0},																// 7
+		{NO, YES, NO},															// 8
+		{0, 0, 0},																// 9
+		{0, INT16U_MAX, 0},														// 10
+		{0, INT16U_MAX, 0},														// 11
+		{0, INT16U_MAX, 0},														// 12
+		{0, 0, 0},																// 13
+		{0, 0, 0},																// 14
+		{0, INT16U_MAX, 0},														// 15
+		{0, 0, 0},																// 16
+		{0, 0, 0},																// 17
+		{NO, YES, NO},															// 18
+		{0, 50, 0},																// 19
+		{0, INT16U_MAX, 0},														// 20
+		{0, 0, 0},																// 21
+		{0, 0, 0},																// 22
+		{0, 0, 0},																// 23
+		{0, 0, 0},																// 24
+		{0, 0, 0},																// 25
+		{0, MAX_GATE_DRV_TURN_ON_DELAY, 0},										// 26
+		{0, 0, 0},																// 27
+		{0, 0, 0},																// 28
+		{DUT_TRIG_CROVU, DUT_TRIG_SCOPE, DUT_TRIG_SCOPE},						// 29
+		{0, 0, 0},																// 30
+		{0, 0, 0},																// 31
+		{0, 0, 0},																// 32
+		{0, 0, 0},																// 33
+		{0, 0, 0},																// 34
+		{0, 0, 0},																// 35
+		{0, 0, 0},																// 36
+		{0, 0, 0},																// 37
+		{0, 0, 0},																// 38
+		{0, 0, 0},																// 39
+		{0, 0, 0},																// 40
+		{0, IRR_MIN_MAX, 0},													// 41
+		{0, MAX_FCROVU_TRIG_OFFSET, 0},											// 42
+		{0, MAX_FCROVU_TRIG_OFFSET, 0},											// 43
+		{0, MAX_FCROVU_TRIG_OFFSET, 0},											// 44
+		{0, MAX_FCROVU_TRIG_OFFSET, 0},											// 45
+		{0, MAX_TQ_OFFSET, 0},													// 46
+		{0, MAX_TQ_OFFSET, 0},													// 47
+		{0, MAX_TQ_OFFSET, 0},													// 48
+		{0, MAX_TQ_OFFSET, 0},													// 49
+		{0, 0, 0},																// 50
+		{0, 0, 0},																// 51
+		{0, 0, 0},																// 52
 		{0, 0, 0},																// 53
 		{0, 0, 0},																// 54
-		{COEF_P2_MIN, COEF_P2_MAX, COEF_P2_DEF},								// 55
-		{COEF_P1_MIN, COEF_P1_MAX, COEF_P1_DEF},								// 56
-		{COEF_P0_MIN, COEF_P0_MAX, COEF_P0_DEF},								// 57
-		{COEF_K_MIN, COEF_K_MAX, COEF_UT2_K_DEF},								// 58
-		{COEF_B_MIN, COEF_B_MAX, COEF_UT2_B_DEF},								// 59
+		{0, 0, 0},																// 55
+		{0, 0, 0},																// 56
+		{0, 0, 0},																// 57
+		{0, 0, 0},																// 58
+		{0, 0, 0},																// 59
 		{0, 0, 0},																// 60
 		{0, 0, 0},																// 61
 		{0, 0, 0},																// 62
@@ -70,7 +70,7 @@ const TableItemConstraint Constraint[DATA_TABLE_WP_START] = {
 		{0, 0, 0},																// 64
 		{0, 0, 0},																// 65
 		{0, 0, 0},																// 66
-		{0, 0, 0}, 																// 67
+		{0, 0, 0},																// 67
 		{0, 0, 0},																// 68
 		{0, 0, 0},																// 69
 		{0, 0, 0},																// 70
@@ -83,24 +83,24 @@ const TableItemConstraint Constraint[DATA_TABLE_WP_START] = {
 		{0, 0, 0},																// 77
 		{0, 0, 0},																// 78
 		{0, 0, 0},																// 79
-		{0, VOLTAGE_MAX, 0},													// 80
-		{0, VOLTAGE_MAX, 0},													// 81
-		{0, CURRENT_MAX, 0},													// 82
-		{0, CURRENT_MAX, 0},													// 83
-		{0, VOLTAGE_MAX, 0},													// 84
-		{LCSU_AMOUNT_MIN, LCSU_AMOUNT_MAX, LCSU_AMOUNT_MIN},					// 85
-		{SVTU_WAIT_MIN, SVTU_WAIT_MAX, SVTU_WAIT_DEF},							// 86
-		{PULSE_TIME_MIN, PULSE_TIME_MAX, PULSE_TIME_DELAY_DEF},					// 87
-		{DIAG_TIME_MIN, DIAG_TIME_MAX, DIAG_TIME_DEF},							// 88
-		{DIAG_U_THRESHOLD_MIN, DIAG_U_THRESHOLD_MAX, DIAG_U_THRESHOLD_DEF},		// 89
-		{DIAG_I_THRESHOLD_MIN, DIAG_I_THRESHOLD_MAX, DIAG_I_THRESHOLD_DEF},		// 90
-		{EXT_DIAG_U_REF_MIN, EXT_DIAG_U_REF_MAX, EXT_DIAG_U_REF_DEF},			// 91
-		{EXT_DIAG_I_REF_MIN, EXT_DIAG_I_REF_MAX, EXT_DIAG_I_REF_DEF},			// 92
-		{NO, YES, NO},															// 93
-		{0, INT16U_MAX, 0},														// 94
-		{0, INT16U_MAX, 0},														// 95
-		{0, INT16U_MAX, 0},														// 96
-		{0, INT16U_MAX, 0},														// 97
+		{0, 0, 0},																// 80
+		{0, 0, 0},																// 81
+		{0, 0, 0},																// 82
+		{0, 0, 0},																// 83
+		{0, 0, 0},																// 84
+		{0, 0, 0},																// 85
+		{0, 0, 0},																// 86
+		{0, 0, 0},																// 87
+		{0, 0, 0},																// 88
+		{0, 0, 0},																// 89
+		{0, 0, 0},																// 90
+		{0, 0, 0},																// 91
+		{0, 0, 0},																// 92
+		{0, 0, 0},																// 93
+		{0, 0, 0},																// 94
+		{0, 0, 0},																// 95
+		{0, 0, 0},																// 96
+		{0, 0, 0},																// 97
 		{0, 0, 0},																// 98
 		{0, 0, 0},																// 99
 		{0, 0, 0},																// 100
@@ -123,28 +123,28 @@ const TableItemConstraint Constraint[DATA_TABLE_WP_START] = {
 		{0, 0, 0},																// 117
 		{0, 0, 0},																// 118
 		{0, 0, 0},																// 119
-		{PCB_VERSION_10, PCB_VERSION_20, PCB_VERSION_10},						// 120
-		{PCB_THYRIS, PCB_IGBT, PCB_THYRIS},										// 121
-		{SHAPE_SINE, SHAPE_TRAPEZ, SHAPE_TRAPEZ},								// 122
+		{0, 0, 0},																// 120
+		{0, INT16U_MAX, PULSE_TO_PULSE_DEF},									// 121
+		{SCOPE_IRR_LOW_AMPL_MIN, SCOPE_IRR_LOW_AMPL_MAX, SCOPE_IRR_LOW_AMPL_DEF},	// 122
 		{0, 0, 0},																// 123
 		{0, 0, 0},																// 124
 		{0, 0, 0},																// 125
-		{0, 0, 0},																// 126
-		{0, 0, 0},																// 127
-		{IT_SETPOINT_MIN, IT_SETPOINT_MAX, IT_SETPOINT_DEF},					// 128
-		{UG_SETPOINT_MIN, UG_SETPOINT_MAX, UG_SETPOINT_DEF},					// 129
-		{PULSE_TIME_MIN, PULSE_TIME_MAX, PULSE_TIME_DEF},						// 130
-		{0, 0, 0},																// 131
-		{0, 0, 0},																// 132
-		{0, 0, 0},																// 133
-		{0, 0, 0},																// 134
-		{0, 0, 0},																// 135
-		{0, 0, 0},																// 136
-		{0, 0, 0},																// 137
+		{LONG_TIMEOUT_MIN, LONG_TIMEOUT_MAX, LONG_TIMEOUT_DEF},					// 126
+		{NO, YES, NO},															// 127
+		{MODE_QRR_ONLY, MODE_DVDT_ONLY, MODE_QRR_ONLY},							// 128
+		{DIRECT_CURRENT_MIN, DRCU_CURRENT_MAX, DIRECT_CURRENT_DEF},				// 129
+		{IDC_PULSE_WIDTH_MIN, IDC_PULSE_WIDTH_MAX, IDC_PULSE_WIDTH_DEF},		// 130
+		{0, DCU_I_RISE_RATE_MAX, DCU_I_RISE_RATE_DEF},							// 131
+		{REVERSE_RATE_MIN, REVERSE_RATE_MAX, REVERSE_RATE_DEF},					// 132
+		{OS_VOLTAGE_MIN, OS_VOLTAGE_MAX, OS_VOLTAGE_DEF},						// 133
+		{OSV_RATE_MIN, OSV_RATE_MAX, OSV_RATE_DEF},								// 134
+		{TQ_SINGLE_PULSE_MIN, TQ_SINGLE_PULSE_MAX, TQ_SINGLE_PULSE_DEF},		// 135
+		{NO, YES, NO},															// 136
+		{OSV_CURRENT_MIN, OSV_CURRENT_MAX, OSV_CURRENT_DEF},					// 137
 		{0, 0, 0},																// 138
 		{0, 0, 0},																// 139
-		{0, 0, 0},																// 140
-		{0, 0, 0},																// 141
+		{NO, YES, NO},															// 140
+		{0, RCU_CALIBRATION_TIME_MAX, 0},										// 141
 		{0, 0, 0},																// 142
 		{0, 0, 0},																// 143
 		{0, 0, 0},																// 144
@@ -153,19 +153,19 @@ const TableItemConstraint Constraint[DATA_TABLE_WP_START] = {
 		{0, 0, 0},																// 147
 		{0, 0, 0},																// 148
 		{0, 0, 0},																// 149
-		{-INT16S_MAX, INT16S_MAX, 0},											// 150
-		{NO, YES, NO},															// 151
-		{NO, YES, NO},															// 152
-		{0, 0, 0},																// 153
+		{0, INT16U_MAX, 0},														// 150
+		{0, INT16U_MAX, 0},														// 151
+		{0, INT16U_MAX, 0},														// 152
+		{NO, YES, NO},															// 153
 		{0, 0, 0},																// 154
 		{0, 0, 0},																// 155
 		{0, 0, 0},																// 156
 		{0, 0, 0},																// 157
 		{0, 0, 0},																// 158
 		{0, 0, 0},																// 159
-		{0, 0, 0},																// 160
-		{0, 0, 0},																// 161
-		{0, 0, 0},																// 162
+		{0, INT16U_MAX, 0},														// 160
+		{0, INT16U_MAX, 0},														// 161
+		{0, INT16U_MAX, 0},														// 162
 		{0, 0, 0},																// 163
 		{0, 0, 0},																// 164
 		{0, 0, 0},																// 165
@@ -173,10 +173,10 @@ const TableItemConstraint Constraint[DATA_TABLE_WP_START] = {
 		{0, 0, 0},																// 167
 		{0, 0, 0},																// 168
 		{0, 0, 0},																// 169
-		{0, 0, 0},																// 170
-		{0, 0, 0},																// 171
-		{0, 0, 0},																// 172
-		{0, 0, 0},																// 173
+		{0, INT16U_MAX, 0},														// 170
+		{0, INT16U_MAX, 0},														// 171
+		{0, INT16U_MAX, 0},														// 172
+		{0, INT16U_MAX, 0},														// 173
 		{0, 0, 0},																// 174
 		{0, 0, 0},																// 175
 		{0, 0, 0},																// 176

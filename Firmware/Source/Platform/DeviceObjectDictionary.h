@@ -1,284 +1,312 @@
-﻿#ifndef __DEV_OBJ_DIC_H
+#ifndef __DEV_OBJ_DIC_H
 #define __DEV_OBJ_DIC_H
 
 // Команды
-#define ACT_ENABLE_POWER				1	// Переход в состояние ожидания
-#define ACT_DISABLE_POWER				2	// Отключение блока
-#define ACT_FAULT_CLEAR					3	// Очистка fault
-#define ACT_WARNING_CLEAR				4	// Очистка warning
-//
-#define ACT_DBG_PULSE_V_GATE			10	// Импульс напряжения управления IGBT
-#define ACT_DBG_PULSE_SYNC_OSC			11	// Импульс синхронизации для осциллографа
-#define ACT_DBG_VIN_ST					12	// Переключение канала измерения Idut и Udut в режим самотестирования
-#define ACT_DBG_PULSE_SYNC_LCSU			13	// Импульс синхронизации LCSU
-#define ACT_DBG_EXT_INDICATION			14	// Управление внешней индикацией
-#define ACT_DBG_IT_RANGE				15	// Включение оптопары при измерении тока Id
-#define ACT_DBG_UG_ST					16	// Переключение канала измерения Ug в режим самотестирования
-#define ACT_DBG_SEARCH_LCSU				17	// Обновление списка активных ячеек LCSU
-//
-#define ACT_START_TEST					100	// Запуск процесса измерения
-#define ACT_STOP_TEST					101	// Остановка процесса измерения
-//
-#define ACT_START_SELF_TEST				105	// Запуск самотестирования
-#define	ACT_START_DIAGNOSTIC			106	// Запуск диагностики (только для плат версии 2.0)
-#define ACT_START_PMXU_DIAG 			107	// Самодиагностика силовых контакторов PMXU
-//
-#define ACT_SAVE_TO_ROM					200	// Сохранение пользовательских данных во FLASH процессора
-#define ACT_RESTORE_FROM_ROM			201	// Восстановление данных из FLASH
-#define ACT_RESET_TO_DEFAULT			202	// Сброс DataTable в состояние по умолчанию
-//
-#define ACT_BOOT_LOADER_REQUEST			320	// Перезапуск процессора с целью перепрограммирования
-
-#define ACT_FLASH_DIAG_INIT_READ		331	// Инициализировать начало считывания отладочной информации
-
-#define ACT_FLASH_DIAG_SAVE				332	// Сохранение блока отладочной информации во флэш
-#define ACT_FLASH_DIAG_ERASE			333	// Стирание области отладочной информации
-
-#define ACT_FLASH_DIAG_TO_EP			340	// Выполнить чтение массива из памяти отладочной информации в EP
-#define ACT_JSON_INIT_READ				341	// Инициализация начала считывания JSON
-#define ACT_JSON_TO_EP					342	// Выполнить чтение шаблона JSON в EP
-// -----------------------------
+#define ACT_ENABLE_POWER				1	// Включение питания
+#define ACT_DISABLE_POWER				2	// Отключение питания
+#define ACT_CLR_FAULT					3	// Сброс ошибки
+#define ACT_CLR_WARNING					4	// Сброс предупреждения
+#define ACT_DIAG_READ_REG				10	// Чтение регистра внешнего устройства
+#define ACT_DIAG_WRITE_REG				11	// Запись регистра внешнего устройства
+#define ACT_DIAG_CALL					12	// Вызов команды внешнего устройства
+#define ACT_DIAG_READ_EP				13	// Чтение массива внешнего устройства
+// 14
+#define ACT_DIAG_FILL_RESULTS			15	// Заполнение регистров результатов
+#define ACT_DIAG_PULSE_DUT				20	// Импульс управления DUT
+#define ACT_DIAG_PULSE_SW_DUT			21	// Импульс коммутации DUT
+#define ACT_DIAG_PULSE_DC_SYNC			22	// Импульс синхронизации DCU
+#define ACT_DIAG_PULSE_RC_SYNC			23	// Импульс синхронизации RCU
+// 24 - 27
+#define ACT_DIAG_PULSE_SCOPE			28	// Импульс синхронизации осциллографа
+#define ACT_DIAG_PULSE_FCROVU			29	// Импульс синхронизации FCROVU
+#define ACT_DIAG_PULSE_CROVU			30	// Импульс синхронизации CROVU
+// 31 - 33
+#define ACT_DIAG_QRR_PULSE				34	// Диагностический импульс Qrr
+#define ACT_DIAG_QRR_DCU_PULSE			35	// Диагностический импульс DCU
+#define ACT_DIAG_SFTY_READ				36	// Чтение входа безопасности
+#define ACT_START						100	// Запуск измерения
+#define ACT_STOP						101	// Остановка измерения
+#define ACT_SINGLE_START				102	// Одиночный импульс
+#define ACT_COMMUTATION_FORCED_ON		110	// Включение принудительной коммутации
+#define ACT_COMMUTATION_FORCED_OFF		111	// Отключение принудительной коммутации
+#define ACT_SAVE_TO_ROM					200	// Сохранение параметров во Flash
+#define ACT_RESTORE_FROM_ROM			201	// Восстановление параметров из Flash
+#define ACT_RESET_TO_DEFAULT			202	// Сброс параметров в ОЗУ по умолчанию
+// 203 - 204
+#define ACT_BOOT_LOADER_REQUEST			320	// Переход в загрузчик
+#define ACT_FLASH_DIAG_INIT_READ		331	// Начало чтения диагностических данных
+#define ACT_FLASH_DIAG_SAVE				332	// Сохранение диагностических данных во Flash
+#define ACT_FLASH_DIAG_ERASE			333	// Стирание диагностических данных
+#define ACT_FLASH_DIAG_TO_EP			340	// Чтение диагностических данных в FEP
+#define ACT_JSON_INIT_READ				341	// Начало чтения JSON
+#define ACT_JSON_TO_EP					342	// Чтение JSON в FEP
 
 // Регистры
 // Сохраняемые регистры
-#define REG_IT_R0_P2					0	// Диапазон 0 - Коэффициент точной корректировки It P2
-#define REG_IT_R0_P1					1	// Диапазон 0 - Коэффициент точной корректировки It P1
-#define REG_IT_R0_P0					2	// Диапазон 0 - Коэффициент точной корректировки It P0
-#define REG_IT_R0_K						3	// Диапазон 0 - Коэффициент пересчёта напряжения АЦП в It
-#define REG_IT_R0_B						4	// Диапазон 0 - Смещение оцифрованного It
-//
-#define REG_IT_R1_P2					5	// Диапазон 1 - Коэффициент точной корректировки It P2
-#define REG_IT_R1_P1					6	// Диапазон 1 - Коэффициент точной корректировки It P1
-#define REG_IT_R1_P0					7	// Диапазон 1 - Коэффициент точной корректировки It P0
-#define REG_IT_R1_K						8	// Диапазон 1 - Коэффициент пересчёта напряжения АЦП в It
-#define REG_IT_R1_B						9	// Диапазон 1 - Смещение оцифрованного It
-//
-#define REG_UT_P2						10	// Коэффициент точной корректировки UT P2
-#define REG_UT_P1						11	// Коэффициент точной корректировки UT P1
-#define REG_UT_P0						12	// Коэффициент точной корректировки UT P0
-#define REG_UT_K						13	// Коэффициент пересчёта напряжения АЦП в UT
-#define REG_UT_B						14	// Смещение оцифрованного UT
-//
-#define REG_UG_P2						15	// Коэффициент точной корректировки Ug P2
-#define REG_UG_P1						16	// Коэффициент точной корректировки Ug P1
-#define REG_UG_P0						17	// Коэффициент точной корректировки Ug P0
-#define REG_UG_K						18	// Коэффициент пересчёта напряжения АЦП в Ug
-#define REG_UG_B						19	// Смещение оцифрованного Ug
-//
-#define REG_UG_SET_P2					20	// Коэффициент точной корректировки Ug P2
-#define REG_UG_SET_P1					21	// Коэффициент точной корректировки Ug P1
-#define REG_UG_SET_P0					22	// Коэффициент точной корректировки Ug P0
-#define REG_UG_SET_K					23	// Коэффициент преобразованиия Ug в ЦАП
-#define REG_UG_SET_B					24	// Смещение при преобразовании Ug в ЦАП
-//
-#define REG_IG_P2						25	// Коэффициент точной корректировки Ig P2
-#define REG_IG_P1						26	// Коэффициент точной корректировки Ig P1
-#define REG_IG_P0						27	// Коэффициент точной корректировки Ig P0
-#define REG_IG_K						28	// Коэффициент пересчёта напряжения АЦП в Ig
-#define REG_IG_B						29	// Смещение оцифрованного Ig
-//
-#define REG_ISET_R0_P2					30	// Диапазон 0 - Коэффициент точной корректировки задания прямого тока P2
-#define REG_ISET_R0_P1					31	// Диапазон 0 - Коэффициент точной корректировки задания прямого тока P1
-#define REG_ISET_R0_P0					32	// Диапазон 0 - Коэффициент точной корректировки задания прямого тока P0
-//
-#define REG_REGULATOR_QP				33	// Пропорциональный коэффициент регулятора
-#define REG_REGULATOR_QI				34	// Интегральный коэффициент регулятора
-#define REG_REGULATOR_QI_MAX			35	// Максимальное значение интегрального коэффициента регулятора
-#define REG_REGULATOR_ALLOWED_ERR		36	// Максимально допустимая ошибка регулятора (в %)
-#define REG_FOLLOWING_ERR_CNT			37	// Максимальное значение счетчика FollowingError
-#define REG_FOLLOWING_ERR_MUTE			38	// Выключение слежения за FollowingError
-//
-#define REG_LCSU_MAX_CURRENT			39	// Максимальный ток с одного LCSU (в А)
-#define REG_LCSU_START_NID				40	// Стартовое значение NodeID для первого LCSU
-#define REG_LCSU_LONG_TIMEOUT			41	// Длинный таймаут по операциям с LCSU (в мс)
-#define REG_UG_EDGE_TIME				42	// Длительность фронта импульса управления (мкс)
-#define REG_LAMP_CTRL					43	// Запрет управление блоком внешнего индикатора
-#define REG_R_SHUNT						44	// Сопротивление шунта (в мкОм)
-#define REG_I_R0_THRESHOLD				45	// Граница нижнего диапазона тока (в А)
-#define REG_IG_THRESHOLD				46	// Значение тока Ig при выставлении PROBLEM_GATE_SHORT (мА)
-#define REG_MSR_DELAY					47	// Задержка измерения Uce, Ice (в тиках)
-#define REG_MSR_TIME					48	// Время измерения Uce, Ice (в тиках)
-#define REG_EMULATION					49  // Включение режима эмуляции
-//
-#define REG_ISET_R1_P2					50	// Диапазон 1 - Коэффициент точной корректировки задания прямого тока P2
-#define REG_ISET_R1_P1					51	// Диапазон 1 - Коэффициент точной корректировки задания прямого тока P1
-#define REG_ISET_R1_P0					52	// Диапазон 1 - Коэффициент точной корректировки задания прямого тока P0
-//
-#define REG_UT2_P2						55	// Коэффициент точной корректировки UT на втором канале АЦП P2
-#define REG_UT2_P1						56	// Коэффициент точной корректировки UT на втором канале АЦП P1
-#define REG_UT2_P0						57	// Коэффициент точной корректировки UT на втором канале АЦП P0
-#define REG_UT2_K						58	// Коэффициент пересчёта напряжения UT на втором канале АЦП
-#define REG_UT2_B						59	// Смещение оцифрованного UT
-//
-#define REG_UT_MIN						80	// Нижняя граница измеряемого напряжения
-#define REG_UT_MAX						81	// Верхняя граница измеряемого напряжения
-#define REG_IT_MIN						82	// Нижняя граница измеряемого тока
-#define REG_IT_MAX						83	// Верхняя граница измеряемого тока
-#define REG_UT2_MAX						84	// Вторая верхняя граница измеряемого напряжения
-//
-#define REG_LCSU_COUNT_MAX				85	// Максимальное количество блоков LCSU в установке
-#define REG_SVTU_WAIT_FINISH_TIME		86	// Время ожидания завершения процесса (в мс)
-#define REG_PULSE_TIME_DELAY			87 	// Время начала пульсации(в мс)
-#define REG_EXT_DIAG_DURATION			88	// Длительность диагностического импульса(в мс)
-#define REG_EXT_DIAG_U_THRESHOLD		89	// Относительное пороговое значение напряжения для диагностики(в %)
-#define REG_EXT_DIAG_I_THRESHOLD		90	// Относительное пороговое значение сила тока для диагностики(в %)
-#define REG_EXT_DIAG_U_REF				91	// Значение напряжения с которым идет сравнение в процессе диагностики (в В)
-#define REG_EXT_DIAG_I_REF				92	// Значение силы тока с которым идет сравнение в процессе диагностики (в мА)
-//
-#define REG_PMXU_DIAG_ENABLE 			93	// Включение диагностики контактов PMXU
-#define REG_PMXU_DIAG_UT_MIN			94	// Минимальное Ut. Ниже него при успешном токе выставляется PROBLEM
-#define REG_PMXU_DIAG_R_REF_L 			95	// Верхняя граница R пары L, Ом. Выше неё пара не годна
-#define REG_PMXU_DIAG_R_REF_C			96	// Верхняя граница R пары C, Ом. Выше неё пара не годна
-#define REG_PMXU_DIAG_R_REF_H			97	// Верхняя граница R пары H, Ом. Выше неё пара не годна
-//
-#define REG_PCB_VERSION					120	// 0 - версия платы 1.0
-											// 1 - версия  2.0
-#define REG_PCB_TIRIS_IGBT				121	// 0 - версия платы с тиристором
-											// 1 - c IGBT
-#define REG_PULSE_SHAPE					122	// Форма импульса (0 - полусинус, 1 - мод. полусинус, 2 - трапеция)
+#define REG_EMULATE_CROVU				0	// Эмуляция CROVU
+#define REG_EMULATE_FCROVU				1	// Эмуляция FCROVU
+#define REG_EMULATE_DCU					2	// Эмуляция DCU
+// 3 - 4
+#define REG_EMULATE_RCU					5	// Эмуляция RCU
+// 6 - 7
+#define REG_EMULATE_SCOPE				8	// Эмуляция осциллографа
+// 9
+#define REG_CROVU_NODE_ID				10	// Адрес CROVU на шине CAN
+#define REG_FCROVU_NODE_ID				11	// Адрес FCROVU на шине CAN
+#define REG_DCU_NODE_ID					12	// Адрес DCU на шине CAN
+// 13 - 14
+#define REG_RCU_NODE_ID					15	// Адрес RCU на шине CAN
+// 16 - 17
+#define REG_RR_STOP_RCU_EN				18	// Разрешить остановку RCU в точке обратного восстановления
+#define REG_RR_STOP_RCU_DELAY			19	// Задержка перед остановкой (в мкс)
+#define REG_SAFETY_EN					20	// Совместимость с Qrrtq, не отключает SFTY
+// 21 - 25
+#define REG_GATE_DRV_TURNON_DELAY		26	// Задержка формирования импульса управления (в мкс)
+// 27 - 28
+#define REG_DUT_TRIG_SOURCE				29	// Источник определения отпирания DUT
+// 30 - 40
+#define REG_IRR_MIN						41	// Минимальное измеряемое значение Irr в А
+#define REG_FCROVU_TOFFS_20				42	// Сдвиг срабатывания синхронизации FCROVU при 20В/мкс (в мкс x10)
+#define REG_FCROVU_TOFFS_50				43	// Сдвиг срабатывания синхронизации FCROVU при 50В/мкс (в мкс x10)
+#define REG_FCROVU_TOFFS_100			44	// Сдвиг срабатывания синхронизации FCROVU при 100В/мкс (в мкс x10)
+#define REG_FCROVU_TOFFS_200			45	// Сдвиг срабатывания синхронизации FCROVU при 200В/мкс (в мкс x10)
+#define REG_TQ_TOFFS_20					46	// Оффсет задания Tq при 20В/мкс
+#define REG_TQ_TOFFS_50					47	// Оффсет задания Tq при 50В/мкс
+#define REG_TQ_TOFFS_100				48	// Оффсет задания Tq при 100В/мкс
+#define REG_TQ_TOFFS_200				49	// Оффсет задания Tq при 200В/мкс
+// 50 - 120
+#define REG_PULSE_TO_PULSE_LONG			121	// Пауза при открытии прибора в режиме Tq, мс
+#define REG_SCOPE_IRR_LOW_AMPL			122	// Диапазон HSS при малом Irr на первом импульсе, А
+// 123 - 125
+#define REG_LONG_TIMEOUT_IN_PROCESS		126	// Общий таймаут измерения, с
+#define REG_DIAG_ALLOW					127	// Разрешение записи диагностики во Flash
 
 // Несохраняемы регистры чтения-записи
-#define REG_IT_SETPOINT					128	// Уставка силового тока (в А)
-#define REG_UG_SETPOINT					129	// Уставка напряжения управления (в В)
-#define REG_PULSE_DURATION				130	// Продолжительность пульсации (в мс)
-//
-#define REG_DBG							150	// Отладочный регистр
-#define REG_MUTE_SAFETY					151	// Игнорирование контура безопасности
-#define REG_DIAG_ACT					152	// Активация диагностического функционала
+#define REG_MODE						128	// Режим измерения
+#define REG_DIRECT_CURRENT				129	// Амплитуда прямого тока, А
+#define REG_DCU_PULSE_WIDTH				130	// Длительность импульса прямого тока, мкс
+#define REG_DCU_I_RISE_RATE				131	// Скорость нарастания тока DCU
+#define REG_CURRENT_FALL_RATE			132	// Номер скорости спада тока (0…10)
+#define REG_OFF_STATE_VOLTAGE			133	// Напряжение в закрытом состоянии, В
+#define REG_OSV_RATE					134	// Скорость нарастания напряжения, В/мкс
+#define REG_TRIG_TIME					135	// Время подачи напряжения в одноимпульсном режиме, мкс
+#define REG_TRR_DETECTION_MODE			136	// Метод расчёта trr (0 — 90–25 %, 1 — 90–50 %)
+#define REG_FCROVU_I_SHORT				137	// Заданный ток короткого замыкания FCROVU, А
+// 138 - 139
+#define REG_CALIBRATION_PROCESS			140	// Флаг процесса калибровки
+#define REG_RCU_CURRENT_CALIBRATION		141	// Время обратного тока для калибровки Irr
+// 142 - 149
+#define REG_DIAG_NID					150	// Адрес устройства для диагностики
+#define REG_DIAG_IN_1					151	// Входной регистр диагностики 1
+#define REG_DIAG_IN_2					152	// Входной регистр диагностики 2
+#define REG_DIAG_DISABLE_PLOT_READ		153	// Запрет чтения осциллограмм
+// 154 - 159
+#define REG_DCU_SYNC_DELAY				160	// Задержка синхронизации DCU
+#define REG_RCU_SYNC_DELAY				161	// Задержка синхронизации RCU
+#define REG_DCU_SYNC_STOP				162	// Момент отключения синхронизации DCU
+// 163 - 169
+#define REG_DBG							170	// Отладочный регистр 1
+#define REG_DBG2						171	// Отладочный регистр 2
+#define REG_DBG_READ_CURRENT_SCALE		172	// Значение Irr для коррекции масштаба осциллографа
+#define REG_DBG_WRITE_CURRENT_SCALE		173	// Масштаб, переданный осциллографу
+#define REG_DBG_WRITE_SAMLING_TIME		174	// Время выборки, переданное осциллографу
+#define REG_DBG_DC_ZERO					175	// Момент перехода тока через ноль
+#define REG_DBG_RC_MAX					176	// Момент максимума обратного тока
+// 177 - 191
 
-// Регистры только чтение
-#define REG_DEV_STATE					192	// Регистр состояния
-#define REG_FAULT_REASON				193	// Регистр Fault
-#define REG_DISABLE_REASON				194	// Регистр Disable
-#define REG_WARNING						195	// Регистр Warning
-#define REG_PROBLEM						196	// Регистр Problem
-#define REG_OP_RESULT					197	// Регистр результата операции
-#define REG_SELF_TEST_OP_RESULT			198	// Регистр результата самотестирования
-#define REG_SUB_STATE					199	// Регистр вспомогательного состояния
-//
-#define REG_RESULT_UT					200	// Измеренное значение прямого напряжения (в мВ)
-#define REG_RESULT_IT					201	// Измеренное значение прямого тока (в А)
-#define REG_RESULT_UG					202	// Измеренное значение напряжения цепи управления (в В)
-#define REG_RESULT_IG					203	// Измеренное значение тока цепи управления (в мА)
-//
-#define REG_LCSU_DETECTED				205	// Обнаруженное количество силовых ячеек
-#define REG_IT_READ_MAX					206	// Максимальный ток, получаемый с установки (в А)
-//
-#define REG_BHL_ERROR_CODE				210	// Ошибка интерфейса ВУ: код ошибки
-#define REG_BHL_DEVICE					211	// Ошибка интерфейса ВУ: NID устройства
-#define REG_BHL_FUNCTION				212	// Ошибка интерфейса ВУ: код функции
-#define REG_BHL_EXT_DATA				213	// Ошибка интерфейса ВУ: расширенная информация
+// Регистры только для чтения
+#define REG_DEV_STATE					192	// Состояние устройства
+#define REG_FAULT_REASON				193	// Причина ошибки
+#define REG_DISABLE_REASON				194	// Причина блокировки
+#define REG_WARNING						195	// Предупреждение
+#define REG_PROBLEM						196	// Проблема при измерении
+#define REG_FAULT_REASON_EXT			197	// Расширенный код ошибки
+#define REG_OP_RESULT					198	// Результат операции
+#define REG_PULSES_COUNTER				199	// Счётчик импульсов
+#define REG_LOGIC_STATE					200	// Состояние автомата измерения
+#define REG_SLAVE_DEVICE				201	// Адрес ведомого устройства
+#define REG_SLAVE_FUNC					202	// Код функции ведомого устройства
+#define REG_SLAVE_ERR					203	// Код ошибки ведомого устройства
+#define REG_SLAVE_EXTDATA				204	// Дополнительные данные ошибки
+// 205 - 206
+#define REG_RES_TS						207	// Время ts, мкс ×10
+#define REG_RES_TF						208	// Время tf, мкс ×10
+#define REG_RES_DUT_TRIG				209	// Признак открытия DUT
+#define REG_RES_QRR						210	// Расчётный заряд Qrr по ГОСТ, мкКл ×100
+#define REG_RES_IRR						211	// Ток обратного восстановления Irr, А ×10
+#define REG_RES_TRR						212	// Время обратного восстановления trr, мкс ×10
+#define REG_RES_TQ						213	// Время выключения Tq, мкс ×10
+#define REG_RES_IDC						214	// Измеренный прямой ток, А
+#define REG_RES_DIDT					215	// Измеренная скорость изменения тока, А/мкс ×10
+#define REG_RES_QRR_INT					216	// Заряд Qrr по интегралу, мкКл ×10
+#define REG_RES_VD						217	// Прямое напряжение, В
+#define REG_RES_QRR_32B					218	// Старшее слово расчётного Qrr
+#define REG_RES_QRR_INT_32B				219	// Старшее слово Qrr по интегралу
+#define REG_CANA_BUSOFF_COUNTER			220	// Счётчик переходов в Bus-Off
+#define REG_CANA_STATUS_REG				221	// Регистр состояния CAN
+#define REG_CANA_STATUS_REG_32			222	// Старшее слово состояния CAN
+#define REG_CANA_DIAG_TEC				223	// Счётчик ошибок передачи CAN
+#define REG_CANA_DIAG_REC				224	// Счётчик ошибок приёма CAN
+#define REG_CANB_BUSOFF_COUNTER			225	// Счётчик переходов в Bus-Off
+#define REG_CANB_STATUS_REG				226	// Регистр состояния CAN
+#define REG_CANB_STATUS_REG_32			227	// Старшее слово состояния CAN
+#define REG_CANB_DIAG_TEC				228	// Счётчик ошибок передачи CAN
+#define REG_CANB_DIAG_REC				229	// Счётчик ошибок приёма CAN
+#define REG_DIAG_OUT_1					230	// Выходной регистр диагностики 1
+#define REG_DIAG_OUT_2					231	// Выходной регистр диагностики 2
+#define REG_DIAG_OUT_3					232	// Выходной регистр диагностики 3
+// 233 - 234
+#define REG_EP_ELEMENT_FRACT			235	// Длительность элементарного интервала, нс
+#define REG_EP_STEP_FRACT_CNT			236	// Число интервалов на шаг осциллограммы
+// 237
+#define REG_RES_REVVOLT					238	// Амплитуда обратного напряжения, В
+// 239 - 255
 
-#define REG_DBG_GATE_STATE				214
-#define REG_DBG_GATE_COUNTER			215
-//
-#define REG_PMXU_DIAG_R_L				216	// Измеренное сопротивление пары L PMXU в диагностике, Ом
-#define REG_PMXU_DIAG_R_C				217	// Измеренное сопротивление пары C PMXU в диагностике, Ом
-#define REG_PMXU_DIAG_R_H				218	// Измеренное сопротивление пары H PMXU в диагностике, Ом
-#define REG_PMXU_DIAG_PAIR				219	// 0: проход завершён или пары не начинались; 1: L; 2: C; 3: H
-
-#define REG_FWINFO_SLAVE_NID			256	// Device CAN slave node ID
-#define REG_FWINFO_MASTER_NID			257	// Device CAN master node ID (if presented)
+// Информация о прошивке
+#define REG_FWINFO_SLAVE_NID			256	// Адрес CAN в режиме ведомого
+#define REG_FWINFO_MASTER_NID			257	// Адрес CAN в режиме ведущего
 // 258 - 259
-#define REG_FWINFO_STR_LEN				260	// Length of the information string record
-#define REG_FWINFO_STR_BEGIN			261	// Begining of the information string record
-// -----------------------------
+#define REG_FWINFO_STR_LEN				260	// Длина строки с информацией о прошивке
+#define REG_FWINFO_STR_BEGIN			261	// Начало строки с информацией о прошивке
 
-// Команды LCSU
-#define ACT_LCSU_ENABLE_POWER			1	// Включение блока
-#define ACT_LCSU_DISABLE_POWER			2	// Выключение блока
-#define ACT_LCSU_FAULT_CLEAR			3	// Очистка fault
-#define ACT_LCSU_WARNING_CLEAR			4	// Очистка warning
-//
-#define ACT_LCSU_PULSE_CONFIG			100	// Команда на конфигурацию значения тока
-#define ACT_LCSU_STOP_PROCESS			102	// Команда на на остановку процесса
-// -----------------------------
+// Команды CROVU
+#define ACT_CROVU_APPLY_SETTINGS		10	// Применение настроек ячеек
+#define ACT_CROVU_ENABLE_EXT_SYNC		106	// Разрешение внешней синхронизации
 
-// Регистры LCSU
-#define REG_LCSU_RISE_RATE				17	// dI/dt фронтов трапецеидального импульса тока (А/мкс)
+// Регистры CROVU
+#define REG_CROVU_DESIRED_VOLTAGE		128	// Заданное напряжение на полке
+#define REG_CROVU_VOLTAGE_RATE			129	// Скорость нарастания напряжения
+#define REG_CROVU_CSU_VOLTAGE			130	// Смещение напряжения CSU, В ×10
 
-#define REG_LCSU_PULSE_VALUE			128	// Значение амплитуды импульса тока (в А)
-#define REG_LCSU_TRAPEZE_DURATION		129	// Длительность импульса тока (мс)
+// Команды FCROVU
+#define ACT_FCROVU_CONFIG				10	// Применение настроек FCROVU
 
-#define REG_LCSU_DEV_STATE				192	// Состояние блока
-#define REG_LCSU_FAULT_REASON			193
-#define REG_LCSU_DISABLE_REASON			194
-#define REG_LCSU_WARNING				195
-#define REG_LCSU_PROBLEM				196
-// -----------------------------
-//  Fault and disable codes in LCSU
-#define DF_LCSU_NONE					0
-#define DF_LCSU_PROBLEM_BATTERY			1
+// Регистры FCROVU
+#define REG_FCROVU_V_RATE_VALUE			129	// Скорость нарастания напряжения, В/мкс
+#define REG_FCROVU_I_SHORT_CIRCUIT		130	// Ток короткого замыкания (400, 800, 1200, 1600 А)
 
-// Problems in LCSU
-#define PROBLEM_LCSU_NONE				0
-#define PROBLEM_LCSU_FOLLOWING_ERROR	1
-#define PROBLEM_LCSU_SYNC_STOP			2
-#define PROBLEM_LCSU_MANUAL_STOP		3
-#define PROBLEM_LCSU_TRAPEZE_INDEX		4
-#define PROBLEM_LCSU_SIN_CALC_FAIL		5
-// -----------------------------
+// Команды осциллографа
+#define ACT_SCOPE_START_TEST			100	// Запуск измерения
+#define ACT_SCOPE_STOP_TEST				101	// Остановка измерения
 
-// Endpoints
-#define EP_IT							1	// Оцифрованные данные It
-#define EP_UT							2	// Оцифрованные данные UT
-#define EP_UG							3	// Оцифрованные данные Ug
-#define EP_UG_ERR						4	// Ошибка регулятора Ug
-#define EP_IG							5	// Оцифрованные данные Ig
-#define EP_UT2							6	// Оцифрованные данные Ut со второго канала
+// Регистры осциллографа
+#define REG_SCOPE_CURRENT_AMPL			128	// Амплитуда тока, А
+#define REG_SCOPE_MEASURE_MODE			129	// Режим регистрации Qrr или Qrr и Tq
+#define REG_SCOPE_TR_050_METHOD			130	// Определение trr по уровню 50 % Irr
+#define REG_SCOPE_VOLTAGE_AMPL			131	// Амплитуда напряжения, В
+#define REG_SCOPE_DC_FALL_TIME			132	// Длительность окна оцифровки спада тока, мкс
+#define REG_SCOPE_RESULT_IRR			201	// Амплитуда Irr, А ×10
+#define REG_SCOPE_RESULT_TRR			202	// Время trr, мкс ×10
+#define REG_SCOPE_RESULT_QRR			203	// Заряд Qrr, мкКл ×10
+#define REG_SCOPE_RESULT_ZERO_I			204	// Время перехода тока через ноль, мкс ×10
+#define REG_SCOPE_RESULT_ZERO_V			205	// Время перехода напряжения через ноль, мкс ×10
+#define REG_SCOPE_RESULT_DIDT			206	// Скорость изменения тока, А/мкс ×10
+#define REG_SCOPE_RESULT_IDC			207	// Прямой ток, А
+#define REG_SCOPE_RESULT_VD				208	// Прямое напряжение, В
+#define REG_SCOPE_RESULT_QRR_32B		209	// Старшее слово Qrr
+#define REG_SCOPE_RESULT_TS				210	// Время ts, мкс ×10
+#define REG_SCOPE_RESULT_TF				211	// Время tf, мкс ×10
+#define REG_SCOPE_RESULT_TIME_0_90		212	// Время нарастания Irr от 0 до 90 %, мкс ×100
+#define REG_SCOPE_RESULT_DUT_TRIG		213	// Признак открытия DUT
+#define REG_SCOPE_RESULT_VR_MIN			214	// Амплитуда обратного напряжения, В
+#define REG_SCOPE_EP_ELEMENT_FRACT		220	// Длительность элементарного интервала, нс
+#define REG_SCOPE_EP_STEP_FRACT_CNT		221	// Число интервалов на шаг осциллограммы
 
-#define EP_ExtInfoData					20	// External information from flash
+// Массивы осциллографа
+#define EP_SCOPE_IDC					1	// Осциллограмма тока
+#define EP_SCOPE_VD						2	// Осциллограмма напряжения
 
-// Operation results
-#define OPRESULT_NONE					0	// No information or not finished
-#define OPRESULT_OK						1	// Operation was successful
-#define OPRESULT_FAIL					2	// Operation failed
+// Массивы QSU
+#define EP_Current						1	// Осциллограмма тока
+#define EP_Voltage						2	// Осциллограмма напряжения
+#define EP_DIAG1_DevTrig				3
+#define EP_DIAG2_OSVTime				4
+#define EP_DIAG3_Irr					5
+#define EP_DIAG4_Trr					6
+#define EP_DIAG5_Qrr					7
+#define EP_DIAG6_Idc					8
+#define EP_DIAG7_ZeroI					9
+#define EP_DIAG8_ZeroV					10
+#define EP_DIAG9_dIdt					11
+#define EP_SlaveData					12	// Данные ведомого устройства
+// 13 - 19
+#define FEP_ExtInfoData					20	// Диагностические данные и JSON
 
-// Fault and disable codes
-#define DF_NONE							0	// Ошибок нет
-#define DF_INTERFACE					1	// Нет ответа от LCSU
-#define DF_LCSU_UNEXPECTED_STATE		2	// Не корректное состояние LCSU
-#define DF_LCSU_STATE_TIMEOUT			3	// Таймаут смены состояния LCSU
-#define DF_LCSU_CURRENT_CONFIG			4	// Ошибка конфигурации LCSU
-#define DF_SELFTEST_UT					5	// Ошибка измерения напряжения в режиме самотестирования
-#define DF_SELFTEST_IT					6	// Ошибка измерения тока в режиме самотестирования
-#define DF_SELFTEST_GATE				7	// Ошибка формирования управления в режиме самотестирования
-#define DF_SVTU_WAIT_TIMEOUT			8	// Ошибка превышения времени установления флага готовности данных DMA
-#define DF_PROBLEM_BATTERY_LCSU			9	// Ошибка с батареей в LCSU
-#define DF_MXU_INTERFACE				10	// MXU не ответил
-#define DF_MXU_FAULT					11	// MXU находится в Fault
-#define DF_PMXU_DIAG					12	// PMXU не ответил, не завершил коммутацию или находится в Fault
-#define DF_PMXU_DIAG_IT					13	// Измеренный ток отличается от 1000 А больше чем на 10 %
+// Источники запуска DUT
+#define DUT_TRIG_CROVU					0	// По сигналу CROVU
+#define DUT_TRIG_QSU					1	// По сигналу QSU
+#define DUT_TRIG_SCOPE					2	// По сигналу осциллографа
 
-// Warning
-#define WARNING_NONE					0	// Предупреждений нет
+// Результат операции
+#define OPRESULT_NONE					0	// Нет результата
+#define OPRESULT_OK						1	// Операция выполнена
+#define OPRESULT_FAIL					2	// Ошибка выполнения
 
-// Problem
-#define PROBLEM_NONE					0
-#define PROBLEM_FORCED_STOP				1	// Принудительная остановка процесса
-#define PROBLEM_SAFETY					2	// Сработала система безопасности
-#define PROBLEM_GATE_SHORT				3	// КЗ в цепи управления
-#define PROBLEM_GATE_VOLTAGE			4	// Проблема с формирователем напряжения управления
-#define PROBLEM_EXT_DIAG_LINE_DISCON	5	// Нет соединения с DUT
-#define PROBLEM_EXT_DIAG_SHORT			6	// КЗ в цепи измерения
-#define PROBLEM_VOLTAGE_OUT_OF_RANGE	7	// Измеренное напряжение вне рабочего диапазона (только для платы 1.0)
-#define PROBLEM_CURRENT_OUT_OF_RANGE	8	// Измеренный ток вне рабочего диапазона (только для платы 1.0)
-#define PROBLEM_FOLLOWING_ERROR_LCSU	9	// На LCSU выставился FE
-#define PROBLEM_SYNC_STOP_LCSU			10	// На LCSU остановился требуемый сигнал синхронизации
-#define PROBLEM_MANUAL_STOP_LCSU		11	// На LCSU была Принудительная остановка процесса
-#define PROBLEM_TRAPEZE_INDEX_LCSU		12	// На LCSU нет наличия индекса завершения полки трапеции
-#define PROBLEM_SIN_CALC_FAIL_LCSU		13	// На LCSU выставился PROBLEM_SIN_CALC_FAIL
-#define PROBLEM_LCSU_UNKNOWN_PROBLEM	14	// На LCSU новая\неизвестная ошибка
-#define PROBLEM_PMXU_DIAG_POT_OPEN		15	// Обрыв потенциальной цепи: ток сформирован, Ut ниже REG_PMXU_DIAG_UT_MIN
-#define PROBLEM_PMXU_DIAG_CONTACTOR		16	// Датчики положения силовых контакторов PMXU не совпали с командой
-#define PROBLEM_MXU_NOT_READY			17	// MXU ответил, но не готов выполнить коммутацию
-#define PROBLEM_PMXU_DIAG_R_HIGH		18	// Переходное сопротивление пары выше заданной верхней границы
+// Режимы работы
+#define MODE_QRR_ONLY					0	// Измерение Qrr
+#define MODE_QRR_TQ						1	// Измерение Qrr и Tq
+#define MODE_DVDT_ONLY					2	// Только dV/dt
 
-// User Errors
-#define ERR_NONE						0
-#define ERR_CONFIGURATION_LOCKED		1	// Устройство защищено от записи
-#define ERR_OPERATION_BLOCKED			2	// Операция не может быть выполнена в текущем состоянии устройства
-#define ERR_DEVICE_NOT_READY			3	// Устройство не готово для смены состояния
-#define ERR_WRONG_PWD					4	// Неверный ключ безопасности
+// Коды ошибок
+#define FAULT_NONE						0	// Нет ошибки
+#define FAULT_PROTOCOL					1	// Ошибка протокола связи
+#define FAULT_LOGIC_GENERAL				2	// Ошибка автомата измерения
+#define FAULT_LOGIC_CROVU				3	// Ошибка CROVU
+#define FAULT_LOGIC_FCROVU				4	// Ошибка FCROVU
+#define FAULT_LOGIC_DCU					5	// Ошибка DCU
+#define FAULT_LOGIC_RCU					8	// Ошибка RCU
+#define FAULT_LOGIC_SCOPE				11	// Ошибка осциллографа
+#define FAULT_PRESSURE					12	// Нет давления
+#define FAULT_TIMEOUT_GENERAL			13	// Превышено время измерения
+
+// Дополнительные коды ошибок
+#define FAULTEX_NONE					0	// Нет дополнительных данных
+#define FAULTEX_PON_WRONG_STATE			1	// Неверное состояние при включении
+#define FAULTEX_PON_TIMEOUT				2	// Таймаут включения
+#define FAULTEX_CFG_WRONG_STATE			3	// Неверное состояние при настройке
+#define FAULTEX_CFG_TIMEOUT				4	// Таймаут настройки
+#define FAULTEX_POFF_WRONG_STATE		5	// Неверное состояние при отключении
+#define FAULTEX_POFF_TIMEOUT			6	// Таймаут отключения
+#define FAULTEX_READ_WRONG_STATE		7	// Неверное состояние при чтении данных
+#define FAULTEX_READ_TIMEOUT			8	// Таймаут чтения данных
+#define FAULTEX_PRECFG_TIMEOUT			9	// Таймаут предварительной настройки
+
+// Предупреждения
+#define WARNING_NONE					0	// Нет предупреждения
+
+// Причины прерывания измерения
+#define PROBLEM_NONE					0	// Нет проблемы
+#define PROBLEM_MANUAL_STOP				1	// Измерение остановлено оператором
+#define PROBLEM_NO_DIRECT_CURRENT		2	// Нет прямого тока
+// 3
+#define PROBLEM_IRR_TO_HIGH				4	// Слишком большой обратный ток
+#define PROBLEM_DEVICE_TRIGGERED		5	// Прибор остался открытым
+#define PROBLEM_IRR_TO_LOW				6	// Слишком малый обратный ток
+#define PROBLEM_SAFETY					8	// Снято разрешение SFTY
+#define PROBLEM_ID_TO_HIGH				9	// Прямой ток выше задаваемого
+#define PROBLEM_HIGH_VR_MIN				10	// Обратное напряжение выше порога
+#define PROBLEM_NO_RESULT				11	// Нет сохранённых результатов измерения
+
+// Ошибки расчёта
+#define PROBLEM_CALC_NONE				20	// Начальный код ошибок расчёта
+#define PROBLEM_CALC_IRR				21	// Ошибка расчёта Irr
+#define PROBLEM_CALC_IRR_025			22	// Ошибка расчёта уровня 25 % Irr
+#define PROBLEM_CALC_IRR_090			23	// Ошибка расчёта уровня 90 % Irr
+// 24
+#define PROBLEM_CALC_DIDT				25	// Ошибка расчёта dI/dt
+#define PROBLEM_CALC_TRR				26	// Ошибка расчёта trr
+#define PROBLEM_CALC_QRR				27	// Ошибка расчёта Qrr
+#define PROBLEM_CALC_VD_TRIG			28	// Ошибка определения открытия DUT по Vd
+
+// Причины блокировки
+#define DISABLE_NONE					0	// Нет блокировки
+#define DISABLE_BAD_CLOCK				1001	// Ошибка тактирования
+
+// Ошибки выполнения команд
+#define ERR_NONE						0	// Нет ошибки
+#define ERR_CONFIGURATION_LOCKED		1	// Запись параметров заблокирована
+#define ERR_OPERATION_BLOCKED			2	// Операция недоступна в текущем состоянии
+#define ERR_DEVICE_NOT_READY			3	// Устройство не готово
+#define ERR_WRONG_PWD					4	// Неверный пароль
 
 #endif // __DEV_OBJ_DIC_H

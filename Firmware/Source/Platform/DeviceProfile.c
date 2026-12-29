@@ -146,22 +146,15 @@ void DEVPROFILE_FillNVPartDefault(void)
 
 static Boolean DEVPROFILE_Validate16(Int16U Address, Int16U Data)
 {
-	if (Address == REG_IT_SETPOINT)
-	{
-		Int16U Min = DataTable[REG_IT_MIN] ? DataTable[REG_IT_MIN] : Constraint[Address].Min;
-		Int16U Max = DataTable[REG_IT_MAX] ? DataTable[REG_IT_MAX] : Constraint[Address].Max;
-		if (Data < Min || Data > Max)
-			return FALSE;
-	}
-	if(Address < DATA_TABLE_WP_START)
-		return (Constraint[Address].Min <= Data) && (Data <= Constraint[Address].Max);
-	else
-		return FALSE;
+	return DEVPROFILE_ValidateFloat(Address, Data, NULL, NULL);
 }
 // ----------------------------------------
 
 static Boolean DEVPROFILE_ValidateFloat(Int16U Address, float Data, float* LowLimit, float* HighLimit)
 {
+	if(Address >= DATA_TABLE_WP_START || Constraint[Address].Max == 0)
+		return FALSE;
+
 	if(LowLimit && HighLimit)
 	{
 		*LowLimit = Constraint[Address].Min;
@@ -169,10 +162,8 @@ static Boolean DEVPROFILE_ValidateFloat(Int16U Address, float Data, float* LowLi
 
 		return TRUE;
 	}
-	else if(Address < DATA_TABLE_WP_START)
-		return (Constraint[Address].Min <= Data) && (Data <= Constraint[Address].Max);
-	else
-		return FALSE;
+	return Data >= Constraint[Address].Min && Data <= Constraint[Address].Max
+		&& Data == (Int16U)Data;
 }
 // ----------------------------------------
 
@@ -180,9 +171,10 @@ static Boolean DEVPROFILE_DispatchAction(Int16U ActionID, pInt16U UserError)
 {
 	static Int32U MemoryPointer = FLASH_DIAG_START_ADDR;
 
-	// До переноса словаря и описания хранилища не менять Flash платы.
-	if(ActionID == ACT_SAVE_TO_ROM || ActionID == ACT_RESTORE_FROM_ROM ||
-	   ActionID == ACT_FLASH_DIAG_SAVE || ActionID == ACT_FLASH_DIAG_ERASE)
+	// Диагностическую запись и стирание проверим отдельно на этапе 10.
+	if(ActionID == ACT_FLASH_DIAG_SAVE || ActionID == ACT_FLASH_DIAG_ERASE ||
+		((*MaskChangesFlag || CONTROL_State == DS_InProcess) && (ActionID == ACT_SAVE_TO_ROM ||
+			ActionID == ACT_RESTORE_FROM_ROM || ActionID == ACT_RESET_TO_DEFAULT)))
 	{
 		*UserError = ERR_OPERATION_BLOCKED;
 		return TRUE;
@@ -312,7 +304,7 @@ Int16U DEVPROFILE_CallbackReadX(Int16U Endpoint, pInt16U* Buffer, Boolean Stream
 	pEPStates epStates = (pEPStates)EPStateAddress;
 	
 	// Validate pointer
-	if(!epStates)
+	if(!epStates || Endpoint == 0 || Endpoint > EP_COUNT)
 		return 0;
 	
 	// Get endpoint
@@ -351,7 +343,7 @@ Int16U DEVPROFILE_CallbackReadX(Int16U Endpoint, pInt16U* Buffer, Boolean Stream
 Int16U DEVPROFILE_CallbackReadFastFloatX(Int16U Endpoint, float** Buffer, void* EPStateAddress, Int16U MaxNonStreamSize)
 {
 	// Validate pointer
-	if(!EPStateAddress)
+	if(!EPStateAddress || Endpoint == 0 || Endpoint > FEP_COUNT)
 		return 0;
 
 	// Get endpoint
@@ -370,6 +362,8 @@ Int16U DEVPROFILE_CallbackReadFastFloatX(Int16U Endpoint, float** Buffer, void* 
 
 	// Update content state
 	epState->LastReadCounter = epState->ReadCounter;
+	if(MaxNonStreamSize)
+		epState->ReadCounter = pLen ? epState->ReadCounter + pLen : 0;
 
 	return pLen;
 }
