@@ -1,37 +1,69 @@
-﻿#ifndef __LOGIC_H
+#ifndef __LOGIC_H
 #define __LOGIC_H
 
-// Includes
+// Include
 //
 #include "stdinc.h"
 
-//Functions
+// Definitions
 //
-void LOGIC_FindLCSU();
-bool LOGIC_UpdateLCSUState();
+typedef enum __LogicState
+{
+	LS_None				= 0,
+	LS_Error			= 1,
+	LS_WaitCommutation,
+	//
+	LS_CLR_CROVU		= 100,
+	LS_CLR_FCROVU,
+	LS_CLR_DCU,
+	LS_CLR_RCU			= 105,
+	LS_CLR_SCOPE		= 108,
+	//
+	LS_PON_CROVU		= 200,
+	LS_PON_FCROVU,
+	LS_PON_DCU,
+	LS_PON_RCU			= 205,
+	LS_PON_SCOPE		= 209,
+	LS_PON_WaitStates,
+	//
+	LS_CFG_WaitReady	= 300,
+	LS_CFG_CROVU,
+	LS_CFG_FCROVU,
+	LS_CFG_DCU,
+	LS_CFG_RCU			= 306,
+	LS_CFG_SCOPE		= 309,
+	LS_CFG_WaitStates,
+	//
+	LS_POFF_CROVU		= 400,
+	LS_POFF_FCROVU,
+	LS_POFF_DCU,
+	LS_POFF_RCU			= 405,
+	LS_POFF_SCOPE		= 409
+} LogicState;
 
-bool LOGIC_CallCommandForLCSU(Int16U Command);
-bool LOGIC_PowerEnableLCSU();
-bool LOGIC_WriteLCSUConfig();
-bool LOGIC_AreLCSUInStateX(Int16U State);
-bool LOGIC_IsLCSUInFaultOrDisabled();
-bool LOGIC_UpdateProblemsOrFaults();
-bool LOGIC_NoIssuesFromLCSU();
-bool LOGIC_GetLCSURiseRate();
-void LOGIC_CalcSyncTime(float *SyncTime, float *OscSyncTime);
+typedef struct __DeviceStateEntity
+{
+	Int16U State;
+	Boolean Emulate;
+} DeviceStateEntity;
+//
+typedef struct __ExternalDeviceState
+{
+	DeviceStateEntity CROVU;
+	DeviceStateEntity FCROVU;
+	DeviceStateEntity DCU;
+	DeviceStateEntity RCU;
+	DeviceStateEntity SCOPE;
+} ExternalDeviceState;
 
-bool LOGIC_SetCurrentForCertainLCSU(Int16U Nid, float Current);
-bool LOGIC_DistributeCurrent(float Current);
+extern volatile ExternalDeviceState LOGIC_ExtDeviceState;
 
-float LOGIC_GetCurrentSetpoint();
-void LOGIC_SelectCurrentRange(float Current);
+LogicState LOGIC_GetState(void);
+void LOGIC_ResetState(void);
+void LOGIC_FaultResetPrepare(void);
+void LOGIC_PowerOnPrepare(void);
+void LOGIC_ConfigurePrepare(void);
+void LOGIC_PowerOffPrepare(void);
+void LOGIC_Process(void);
 
-void LOGIC_StartPulse();
-bool LOGIC_FinishProcess();
-
-void LOGIC_SaveToEndpoint(volatile pFloat32 InputArray, pFloat32 OutputArray, Int16U InputArraySize);
-void LOGIC_GetResults(float *UtResult, float *UtCh2Result, float *ItResult, Int16U UtIndex, Int16U ItIndex);
-void LOGIC_SaveResults(float UtResult, float ItResult);
-bool LOGIC_CheckResults(float UtResult);
-
-#endif //__LOGIC_H
+#endif // __LOGIC_H

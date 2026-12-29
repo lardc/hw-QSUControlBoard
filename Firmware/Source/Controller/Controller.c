@@ -7,6 +7,7 @@
 #include "MemBuffers.h"
 #include "BCCIMHighLevel.h"
 #include "LowLevel.h"
+#include "Logic.h"
 #include "BCCIxParams.h"
 #include "math.h"
 #include "Constraints.h"
@@ -80,6 +81,7 @@ void CONTROL_Init()
 
 void CONTROL_ResetToDefaults()
 {
+	LOGIC_ResetState();
 	CONTROL_ResetData();
 	CONTROL_ResetHardware();
 	CONTROL_SetDeviceState(DS_None, SS_None);
@@ -138,14 +140,18 @@ static Boolean CONTROL_DispatchAction(Int16U ActionID, pInt16U pUserError)
 
 		case ACT_DISABLE_POWER:
 			CONTROL_ResetHardware();
-			if(CONTROL_State == DS_Ready)
+			if(CONTROL_State == DS_Ready || CONTROL_State == DS_PowerOn)
+			{
 				CONTROL_SetDeviceState(DS_None, SS_None);
+				LOGIC_PowerOffPrepare();
+			}
 			break;
 
 		case ACT_CLR_FAULT:
+			if(CONTROL_State == DS_Fault)
 			{
-				if(CONTROL_State == DS_Fault)
-					CONTROL_ResetToDefaults();
+				CONTROL_ResetToDefaults();
+				LOGIC_FaultResetPrepare();
 			}
 			break;
 			
@@ -182,6 +188,11 @@ void CONTROL_Idle()
 	
 	// Обработка сигнала безопасности
 	CONTROL_SafetyProcess();
+
+	LOGIC_Process();
+	DataTable[REG_LOGIC_STATE] = LOGIC_GetState();
+	if(CONTROL_State == DS_PowerOn && LOGIC_GetState() == LS_None)
+		CONTROL_SetDeviceState(DS_Ready, SS_None);
 
 	CONTROL_WatchDogUpdate();
 }

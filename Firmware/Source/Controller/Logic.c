@@ -1,530 +1,336 @@
-// Header
-//
 #include "Logic.h"
-
-// Includes
-//
+#include "Common.h"
 #include "Controller.h"
 #include "DataTable.h"
-#include "DeviceObjectDictionary.h"
+#include "DeviceProfile.h"
 #include "BCCIMHighLevel.h"
-#include "Constraints.h"
-#include "LowLevel.h"
-#include "Interrupts.h"
-#include "SysConfig.h"
-#include "Delay.h"
-#include "GateDriver.h"
-#include "MemBuffers.h"
-#include "Measurement.h"
-#include "ZwDMA.h"
-#include "ZwADC.h"
-#include "ZwTIM.h"
 #include "Global.h"
-#include "math.h"
 
-// Types
-//
-typedef struct __LCSUStructData
+volatile ExternalDeviceState LOGIC_ExtDeviceState;
+static volatile LogicState LOGIC_State = LS_None;
+static Int64U Timeout, TimerNewTry;
+static DRCUConfig DRCUSettings;
+static Int16U MeasurementMode, CROVU_Voltage, CROVU_VoltageRate, FCROVU_IShortCircuit;
+static Boolean CROVU_StartConfig;
+
+LogicState LOGIC_GetState(void)
 {
-	bool IsActive;
-	bool UsedInPulse;
-	LCSUState State;
-	float Current;
-	float RiseRate;
-	Int8U Fault;
-	Int8U Problem;
-} LCSUData, *pLCSUData;
-
-// Variables
-//
-LCSUData LCSU_DataArray[LCSU_AMOUNT_MAX] = {0};
-static Int16U ActiveLCSUCounter = 0, CachedLCSUStartNid = 0, CachedLCSUMaxCurrent = 0;
-
-// Forward functions
-//
-void LOGIC_ResetLCSUCurrent();
-
-// Functions
-//
-void LOGIC_FindLCSU()
-{
-	ActiveLCSUCounter = 0;
-	CachedLCSUStartNid = DataTable[REG_LCSU_START_NID];
-	CachedLCSUMaxCurrent = DataTable[REG_LCSU_MAX_CURRENT];
-	
-	// Сброс при новом поиске
-	for(Int16U i = 0; i < DataTable[REG_LCSU_COUNT_MAX]; ++i)
-		LCSU_DataArray[i].IsActive = false;
-
-	for(Int16U i = 0; i < DataTable[REG_LCSU_COUNT_MAX]; ++i)
-	{
-		if(BHL_ReadRegister(i + CachedLCSUStartNid, REG_LCSU_DEV_STATE, NULL))
-		{
-			LCSU_DataArray[i].IsActive = true;
-			++ActiveLCSUCounter;
-		}
-		else
-			BHL_ResetError();
-	}
-	
-	DataTable[REG_LCSU_DETECTED] = ActiveLCSUCounter;
-	DataTable[REG_IT_READ_MAX] = CachedLCSUMaxCurrent * ActiveLCSUCounter;
+	return LOGIC_State;
 }
 // ----------------------------------------
 
-bool LOGIC_UpdateLCSUState()
+void LOGIC_ResetState(void)
 {
-	Int16U Register;
-	
-	for(Int16U i = 0; i < DataTable[REG_LCSU_COUNT_MAX]; ++i)
-	{
-		if(LCSU_DataArray[i].IsActive)
-		{
-			if(BHL_ReadRegister(i + CachedLCSUStartNid, REG_LCSU_DEV_STATE, &Register))
-				LCSU_DataArray[i].State = Register;
-			else
-			{
-				CONTROL_SwitchToFault(DF_INTERFACE);
-				return false;
-			}
-		}
-	}
-	return true;
+	LOGIC_State = LS_None;
 }
 // ----------------------------------------
 
-bool LOGIC_CallCommandForLCSU(Int16U Command)
+static void LOGIC_CacheVariables(void)
 {
-	bool ResOk = true;
-	for(Int16U i = 0; i < DataTable[REG_LCSU_COUNT_MAX]; ++i)
-	{
-		if(Command == ACT_LCSU_PULSE_CONFIG)
-		{
-			if(LCSU_DataArray[i].IsActive && LCSU_DataArray[i].UsedInPulse)
-				ResOk = BHL_Call(i + CachedLCSUStartNid, Command);
-		}
-		else if(LCSU_DataArray[i].IsActive)
-			ResOk = BHL_Call(i + CachedLCSUStartNid, Command);
-
-		if(!ResOk)
-		{
-			CONTROL_SwitchToFault(DF_INTERFACE);
-			return false;
-		}
-	}
-	return true;
+	LOGIC_ExtDeviceState.CROVU.Emulate	= DataTable[REG_EMULATE_CROVU];
+	LOGIC_ExtDeviceState.FCROVU.Emulate	= DataTable[REG_EMULATE_FCROVU];
+	LOGIC_ExtDeviceState.DCU.Emulate	= DataTable[REG_EMULATE_DCU];
+	LOGIC_ExtDeviceState.RCU.Emulate	= DataTable[REG_EMULATE_RCU];
+	LOGIC_ExtDeviceState.SCOPE.Emulate	= DataTable[REG_EMULATE_SCOPE];
 }
 // ----------------------------------------
 
-bool LOGIC_PowerEnableLCSU()
+void LOGIC_FaultResetPrepare(void)
 {
-	if(!DataTable[REG_LCSU_DETECTED])
-	{
-		CONTROL_SwitchToFault(DF_INTERFACE);
-		return false;
-	}
-
-	for(Int16U i = 0; i < DataTable[REG_LCSU_COUNT_MAX]; ++i)
-	{
-		if(LCSU_DataArray[i].IsActive && LCSU_DataArray[i].State == LCSU_None)
-			if(!BHL_Call(i + CachedLCSUStartNid, ACT_LCSU_ENABLE_POWER))
-			{
-				CONTROL_SwitchToFault(DF_INTERFACE);
-				return false;
-			}
-	}
-	return true;
+	LOGIC_CacheVariables();
+	BHL_ResetError();
+	LOGIC_State = LS_CLR_CROVU;
 }
 // ----------------------------------------
 
-bool LOGIC_AreLCSUInStateX(Int16U State)
+void LOGIC_PowerOnPrepare(void)
 {
-	for(Int16U i = 0; i < DataTable[REG_LCSU_COUNT_MAX]; ++i)
+	LOGIC_CacheVariables();
+	TimerNewTry = 0;
+	LOGIC_State = LS_PON_CROVU;
+}
+// ----------------------------------------
+
+void LOGIC_ConfigurePrepare(void)
+{
+	LOGIC_CacheVariables();
+	MeasurementMode = DataTable[REG_MODE];
+	CROVU_Voltage = DataTable[REG_OFF_STATE_VOLTAGE];
+	CROVU_VoltageRate = DataTable[REG_OSV_RATE] * 10;
+	CROVU_StartConfig = TRUE;
+
+	DRCUSettings.Current = DataTable[REG_DIRECT_CURRENT];
+	DRCUSettings.CurrentRateNum = DataTable[REG_CURRENT_FALL_RATE];
+	// Нейтральные поправки RCU. Коэффициент усиления тока в тысячных долях.
+	DRCUSettings.V_Offset = 0;
+	DRCUSettings.V_K = 0;
+	DRCUSettings.V_K2 = 0;
+	DRCUSettings.I_Ctrl_Offset = 0;
+	DRCUSettings.I_Ctrl_K = 1000;
+
+	FCROVU_IShortCircuit = DataTable[REG_FCROVU_I_SHORT];
+	if(!FCROVU_IShortCircuit)
+		FCROVU_IShortCircuit = DRCUSettings.Current / 2;
+
+	Timeout = CONTROL_TimeCounter + TIMEOUT_HL_PRE_CONF_LOGIC;
+	LOGIC_State = LS_CFG_WaitReady;
+}
+// ----------------------------------------
+
+void LOGIC_PowerOffPrepare(void)
+{
+	LOGIC_CacheVariables();
+	LOGIC_State = LS_POFF_CROVU;
+}
+// ----------------------------------------
+
+static Boolean LOGIC_UpdateDeviceState(Boolean PowerOn)
+{
+	if(!CMN_UpdateNodeState(REG_CROVU_NODE_ID, &LOGIC_ExtDeviceState.CROVU))
+		return FALSE;
+
+	if(!CMN_UpdateNodeState(REG_FCROVU_NODE_ID, &LOGIC_ExtDeviceState.FCROVU))
+		return FALSE;
+
+	if(!CMN_UpdateNodeState(REG_DCU_NODE_ID, &LOGIC_ExtDeviceState.DCU))
+		return FALSE;
+
+	if(!CMN_UpdateNodeState(REG_RCU_NODE_ID, &LOGIC_ExtDeviceState.RCU))
+		return FALSE;
+
+	if(LOGIC_ExtDeviceState.SCOPE.Emulate || (PowerOn && CONTROL_TimeCounter < TimerNewTry))
+		return TRUE;
+
+	Int16U State;
+	Int16U Error = SCCIM_Read16(&DEVICE_RS232_Master_Interface, NODEID_SCCI_SCOPE, COMM_REG_DEV_STATE, &State);
+	if(Error == ERR_NO_ERROR)
 	{
-		if(State == LCSU_PulseConfigReady)
+		LOGIC_ExtDeviceState.SCOPE.State = State;
+		TimerNewTry = 0;
+	}
+	else if(PowerOn)
+	{
+		// При включении осциллограф может ещё загружаться.
+		LOGIC_ExtDeviceState.SCOPE.State = DS_SCOPE_DUMMY;
+		TimerNewTry = CONTROL_TimeCounter + TIMEOUT_HL_LOGIC;
+	}
+	else
+	{
+		CONTROL_SwitchToFault(FAULT_PROTOCOL);
+		DataTable[REG_SLAVE_ERR] = Error;
+		DataTable[REG_SLAVE_DEVICE] = NODEID_SCCI_SCOPE;
+		DataTable[REG_SLAVE_FUNC] = FUNCTION_READ;
+		DataTable[REG_SLAVE_EXTDATA] = COMM_REG_DEV_STATE;
+		LOGIC_State = LS_Error;
+		return FALSE;
+	}
+	return TRUE;
+}
+// ----------------------------------------
+
+static Boolean LOGIC_ScopeCall(Int16U Action)
+{
+	Int16U Error = SCCIM_Call(&DEVICE_RS232_Master_Interface, NODEID_SCCI_SCOPE, Action);
+	if(Error == ERR_NO_ERROR)
+		return TRUE;
+
+	CONTROL_SwitchToFault(FAULT_PROTOCOL);
+	DataTable[REG_SLAVE_ERR] = Error;
+	DataTable[REG_SLAVE_DEVICE] = NODEID_SCCI_SCOPE;
+	DataTable[REG_SLAVE_FUNC] = FUNCTION_CALL;
+	DataTable[REG_SLAVE_EXTDATA] = Action;
+	LOGIC_State = LS_Error;
+	return FALSE;
+}
+// ----------------------------------------
+
+void LOGIC_Process(void)
+{
+	if(LOGIC_State == LS_None || LOGIC_State == LS_Error || LOGIC_State == LS_WaitCommutation)
+		return;
+
+	// Настройка реального осциллографа в LS_CFG_SCOPE пока не перенесена.
+	if(LOGIC_State == LS_CFG_SCOPE && !LOGIC_ExtDeviceState.SCOPE.Emulate)
+		return;
+
+	Boolean PowerOn = LOGIC_State >= LS_PON_CROVU && LOGIC_State <= LS_PON_WaitStates;
+	BHL_ResetError();
+	if(!LOGIC_UpdateDeviceState(PowerOn))
+	{
+		if(LOGIC_State != LS_Error)
 		{
-			if(LCSU_DataArray[i].IsActive && LCSU_DataArray[i].State != State && LCSU_DataArray[i].UsedInPulse)
-				return false;
+			CONTROL_SwitchToFault(FAULT_PROTOCOL);
+			LOGIC_State = LS_Error;
 		}
-		else if(LCSU_DataArray[i].IsActive && LCSU_DataArray[i].State != State)
-			return false;
+		return;
 	}
-	
-	return true;
-}
-// ----------------------------------------
 
-bool LOGIC_IsLCSUInFaultOrDisabled()
-{
-	for(Int16U i = 0; i < DataTable[REG_LCSU_COUNT_MAX]; ++i)
+	switch(LOGIC_State)
 	{
-		if(LCSU_DataArray[i].IsActive && (LCSU_DataArray[i].State == LCSU_Fault || LCSU_DataArray[i].State == LCSU_Disabled))
-			return true;
-	}
-	
-	return false;
-}
-// ----------------------------------------
-
-bool LOGIC_UpdateProblemsOrFaults()
-{
-	Int16U Register;
-	bool ResOk = true;
-
-	for(Int16U i = 0; i < DataTable[REG_LCSU_COUNT_MAX]; ++i)
-	{
-		if(LCSU_DataArray[i].IsActive)
-		{
-			if((ResOk = BHL_ReadRegister(i + CachedLCSUStartNid, REG_LCSU_PROBLEM, &Register)))
-			{
-				LCSU_DataArray[i].Problem = Register;
-				if((ResOk = BHL_ReadRegister(i + CachedLCSUStartNid, REG_LCSU_FAULT_REASON, &Register)))
-					LCSU_DataArray[i].Fault = Register;
-			}
-		}
-		if(!ResOk)
-		{
-			CONTROL_SwitchToFault(DF_INTERFACE);
-			return ResOk;
-		}
-	}
-	return ResOk;
-}
-// ----------------------------------------
-
-bool LOGIC_NoIssuesFromLCSU()
-{
-	for(Int16U i = 0; i < DataTable[REG_LCSU_COUNT_MAX]; ++i)
-	{
-		if(LCSU_DataArray[i].IsActive)
-		{
-			if(LCSU_DataArray[i].Problem == PROBLEM_LCSU_FOLLOWING_ERROR)
-			{
-				CONTROL_FinishedWithProblem(PROBLEM_FOLLOWING_ERROR_LCSU);
-				return false;
-			}
-
-			else if(LCSU_DataArray[i].Problem == PROBLEM_LCSU_SYNC_STOP)
-			{
-				CONTROL_FinishedWithProblem(PROBLEM_SYNC_STOP_LCSU);
-				return false;
-			}
-
-			else if(LCSU_DataArray[i].Problem == PROBLEM_LCSU_MANUAL_STOP)
-			{
-				CONTROL_FinishedWithProblem(PROBLEM_MANUAL_STOP_LCSU);
-				return false;
-			}
-
-			else if(LCSU_DataArray[i].Problem == PROBLEM_LCSU_TRAPEZE_INDEX)
-			{
-				CONTROL_FinishedWithProblem(PROBLEM_TRAPEZE_INDEX_LCSU);
-				return false;
-			}
-
-			else if(LCSU_DataArray[i].Problem == PROBLEM_LCSU_SIN_CALC_FAIL)
-			{
-				CONTROL_FinishedWithProblem(PROBLEM_SIN_CALC_FAIL_LCSU);
-				return false;
-			}
-
-			else if(LCSU_DataArray[i].Problem != PROBLEM_NONE)
-			{
-				CONTROL_FinishedWithProblem(PROBLEM_LCSU_UNKNOWN_PROBLEM);
-				return false;
-			}
-
-			if(LCSU_DataArray[i].Fault == DF_LCSU_PROBLEM_BATTERY)
-			{
-				CONTROL_SwitchToFault(DF_PROBLEM_BATTERY_LCSU);
-				return false;
-			}
-		}
-	}
-	return true;
-}
-// ----------------------------------------
-
-bool LOGIC_GetLCSURiseRate()
-{
-	Int16U Register;
-
-	for(Int16U i = 0; i < DataTable[REG_LCSU_COUNT_MAX]; ++i)
-	{
-		if(LCSU_DataArray[i].IsActive)
-		{
-			if(BHL_ReadRegister(i + CachedLCSUStartNid, REG_LCSU_RISE_RATE, &Register))
-				LCSU_DataArray[i].RiseRate = Register;
-			else
-			{
-				CONTROL_SwitchToFault(DF_INTERFACE);
-				return false;
-			}
-		}
-	}
-	return true;
-}
-// ----------------------------------------
-
-void LOGIC_CalcSyncTime(float *SyncTime, float *OscSyncTime)
-{
-	// SyncTime - время выключения синхронизаций
-	// OscSyncTime - время включения синхронизации осциллографа
-	switch((Int16U)DataTable[REG_PULSE_SHAPE])
-	{
-		case SHAPE_SINE:
-			*SyncTime = TIME_LCSU_DELAY_AFTER_SYNC + TIME_SINE_DURATION + 2 * TIME_DELAY_AFTER_PULSE;
-			*OscSyncTime = TIME_LCSU_DELAY_AFTER_SYNC + TIME_SINE_DURATION / 2;
+		case LS_CLR_CROVU:
+			CMN_ResetNodeFault(REG_CROVU_NODE_ID, &LOGIC_ExtDeviceState.CROVU, &LOGIC_State, LS_CLR_FCROVU);
 			break;
 
-		case SHAPE_SINE_MOD:
-			*SyncTime = TIME_LCSU_DELAY_AFTER_SYNC + TIME_SINE_DURATION + 2 * TIME_DELAY_AFTER_PULSE + TIME_SINE_MOD_DURATION;
-			*OscSyncTime = TIME_LCSU_DELAY_AFTER_SYNC + TIME_SINE_DURATION / 2;
+		case LS_CLR_FCROVU:
+			CMN_ResetNodeFault(REG_FCROVU_NODE_ID, &LOGIC_ExtDeviceState.FCROVU, &LOGIC_State, LS_CLR_DCU);
 			break;
 
-		case SHAPE_TRAPEZ:
+		case LS_CLR_DCU:
+			CMN_ResetNodeFault(REG_DCU_NODE_ID, &LOGIC_ExtDeviceState.DCU, &LOGIC_State, LS_CLR_RCU);
+			break;
+
+		case LS_CLR_RCU:
+			CMN_ResetNodeFault(REG_RCU_NODE_ID, &LOGIC_ExtDeviceState.RCU, &LOGIC_State, LS_CLR_SCOPE);
+			break;
+
+		case LS_CLR_SCOPE:
+			if(LOGIC_ExtDeviceState.SCOPE.Emulate || LOGIC_ExtDeviceState.SCOPE.State != CDS_Fault ||
+					LOGIC_ScopeCall(COMM_ACT_FAULT_CLEAR))
+				LOGIC_State = LS_None;
+			break;
+
+		case LS_PON_CROVU:
+			CMN_NodePowerOn(REG_CROVU_NODE_ID, &LOGIC_ExtDeviceState.CROVU, &LOGIC_State,
+					FAULT_LOGIC_CROVU, LS_PON_FCROVU);
+			break;
+
+		case LS_PON_FCROVU:
+			CMN_NodePowerOn(REG_FCROVU_NODE_ID, &LOGIC_ExtDeviceState.FCROVU, &LOGIC_State,
+					FAULT_LOGIC_FCROVU, LS_PON_DCU);
+			break;
+
+		case LS_PON_DCU:
+			CMN_NodePowerOn(REG_DCU_NODE_ID, &LOGIC_ExtDeviceState.DCU, &LOGIC_State,
+					FAULT_LOGIC_DCU, LS_PON_RCU);
+			break;
+
+		case LS_PON_RCU:
+			CMN_NodePowerOn(REG_RCU_NODE_ID, &LOGIC_ExtDeviceState.RCU, &LOGIC_State,
+					FAULT_LOGIC_RCU, LS_PON_SCOPE);
+			break;
+
+		case LS_PON_SCOPE:
+			if(!LOGIC_ExtDeviceState.SCOPE.Emulate)
+			{
+				switch(LOGIC_ExtDeviceState.SCOPE.State)
+				{
+					case CDS_Fault:
+						if(!LOGIC_ScopeCall(COMM_ACT_FAULT_CLEAR))
+							return;
+						break;
+					case CDS_Disabled:
+						CONTROL_SwitchToFault(FAULT_LOGIC_SCOPE);
+						DataTable[REG_FAULT_REASON_EXT] = FAULTEX_PON_WRONG_STATE;
+						LOGIC_State = LS_Error;
+						return;
+					case CDS_InProcess:
+						if(!LOGIC_ScopeCall(ACT_SCOPE_STOP_TEST))
+							return;
+						break;
+				}
+			}
+			Timeout = CONTROL_TimeCounter + TIMEOUT_HL_LOGIC_POWER_ON;
+			LOGIC_State = LS_PON_WaitStates;
+			break;
+
+		case LS_PON_WaitStates:
+			CMN_WaitNodesReadyPowerOn(CONTROL_TimeCounter, Timeout, &LOGIC_ExtDeviceState, &LOGIC_State);
+			break;
+
+		case LS_CFG_WaitReady:
+			CMN_WaitNodesReadyPreConfig(CONTROL_TimeCounter, Timeout, &LOGIC_ExtDeviceState, &LOGIC_State, LS_CFG_CROVU);
+			break;
+
+		case LS_CFG_CROVU:
 		{
-			float TrapezeTime , RisingPart = 0, Flattop;
-			for(Int16U i = 0; i < DataTable[REG_LCSU_COUNT_MAX]; ++i)
+			if(LOGIC_ExtDeviceState.CROVU.Emulate || MeasurementMode == MODE_QRR_ONLY)
+				LOGIC_State = LS_CFG_FCROVU;
+			else
 			{
-				if(LCSU_DataArray[i].IsActive && LCSU_DataArray[i].Current != 0)
-					RisingPart = fmaxf(RisingPart, LCSU_DataArray[i].Current / LCSU_DataArray[i].RiseRate);
+				Int16U Node = DataTable[REG_CROVU_NODE_ID];
+				if(CROVU_StartConfig)
+				{
+					if(BHL_WriteRegister(Node, REG_CROVU_DESIRED_VOLTAGE, CROVU_Voltage) &&
+							BHL_WriteRegister(Node, REG_CROVU_VOLTAGE_RATE, CROVU_VoltageRate) &&
+							BHL_WriteRegister(Node, REG_CROVU_CSU_VOLTAGE, 0) &&
+							BHL_Call(Node, ACT_CROVU_APPLY_SETTINGS))
+						CROVU_StartConfig = FALSE;
+				}
+				else if(LOGIC_ExtDeviceState.CROVU.State == CDS_Ready && BHL_Call(Node, ACT_CROVU_ENABLE_EXT_SYNC))
+					LOGIC_State = MeasurementMode == MODE_DVDT_ONLY ? LS_None : LS_CFG_FCROVU;
 			}
-			RisingPart = RisingPart / 1000;
-
-			Flattop =  DataTable[REG_PULSE_DURATION];
-			TrapezeTime = RisingPart * 2 + Flattop;
-
-			*SyncTime = TIME_LCSU_DELAY_AFTER_SYNC + TrapezeTime + TIME_DELAY_AFTER_PULSE;
-			*OscSyncTime = TIME_LCSU_DELAY_AFTER_SYNC + RisingPart + Flattop - TIME_START_FOR_OSC;
+			break;
 		}
-		break;
-	}
-}
-// ----------------------------------------
 
-bool LOGIC_WriteLCSUConfig()
-{
-	for(Int16U i = 0; i < DataTable[REG_LCSU_COUNT_MAX]; ++i)
-	{
-		if(LCSU_DataArray[i].IsActive && LCSU_DataArray[i].UsedInPulse)
+		case LS_CFG_FCROVU:
 		{
-
-			if(!BHL_WriteRegisterFloat(i + CachedLCSUStartNid, REG_LCSU_PULSE_VALUE, LCSU_DataArray[i].Current))
+			if(!LOGIC_ExtDeviceState.FCROVU.Emulate && MeasurementMode != MODE_QRR_ONLY)
 			{
-				CONTROL_SwitchToFault(DF_INTERFACE);
-				return false;
+				Int16U Node = DataTable[REG_FCROVU_NODE_ID];
+				if(!BHL_WriteRegister(Node, REG_FCROVU_V_RATE_VALUE, CROVU_VoltageRate) ||
+						!BHL_WriteRegister(Node, REG_FCROVU_I_SHORT_CIRCUIT, FCROVU_IShortCircuit) ||
+						!BHL_Call(Node, ACT_FCROVU_CONFIG))
+					break;
 			}
-			if(!BHL_WriteRegister(i + CachedLCSUStartNid, REG_LCSU_TRAPEZE_DURATION, DataTable[REG_PULSE_DURATION]))
-			{
-				CONTROL_SwitchToFault(DF_INTERFACE);
-				return false;
-			}
+			Timeout = CONTROL_TimeCounter + TIMEOUT_HL_LOGIC;
+			LOGIC_State = LS_CFG_DCU;
+			break;
 		}
+
+		case LS_CFG_DCU:
+			CMN_ConfigDRCU(REG_DCU_NODE_ID, &LOGIC_ExtDeviceState.DCU, &DRCUSettings, &LOGIC_State, LS_CFG_RCU,
+					CONTROL_TimeCounter, Timeout, FAULT_LOGIC_DCU);
+			break;
+
+		case LS_CFG_RCU:
+			CMN_ConfigDRCU(REG_RCU_NODE_ID, &LOGIC_ExtDeviceState.RCU, &DRCUSettings, &LOGIC_State, LS_CFG_SCOPE,
+					CONTROL_TimeCounter, Timeout, FAULT_LOGIC_RCU);
+			break;
+
+		case LS_CFG_SCOPE:
+			Timeout = CONTROL_TimeCounter + TIMEOUT_HL_LOGIC;
+			LOGIC_State = LS_CFG_WaitStates;
+			break;
+
+		case LS_CFG_WaitStates:
+			CMN_WaitNodesReadyConfig(CONTROL_TimeCounter, Timeout, &LOGIC_ExtDeviceState, &LOGIC_State,
+					MeasurementMode == MODE_QRR_ONLY);
+			break;
+
+		case LS_POFF_CROVU:
+			CMN_NodePowerOff(REG_CROVU_NODE_ID, &LOGIC_ExtDeviceState.CROVU, &LOGIC_State,
+					FAULT_LOGIC_CROVU, LS_POFF_FCROVU);
+			break;
+
+		case LS_POFF_FCROVU:
+			CMN_NodePowerOff(REG_FCROVU_NODE_ID, &LOGIC_ExtDeviceState.FCROVU, &LOGIC_State,
+					FAULT_LOGIC_FCROVU, LS_POFF_DCU);
+			break;
+
+		case LS_POFF_DCU:
+			CMN_NodePowerOff(REG_DCU_NODE_ID, &LOGIC_ExtDeviceState.DCU, &LOGIC_State,
+					FAULT_LOGIC_DCU, LS_POFF_RCU);
+			break;
+
+		case LS_POFF_RCU:
+			CMN_NodePowerOff(REG_RCU_NODE_ID, &LOGIC_ExtDeviceState.RCU, &LOGIC_State,
+					FAULT_LOGIC_RCU, LS_POFF_SCOPE);
+			break;
+
+		case LS_POFF_SCOPE:
+			if(LOGIC_ExtDeviceState.SCOPE.Emulate || LOGIC_ExtDeviceState.SCOPE.State != CDS_InProcess ||
+					LOGIC_ScopeCall(ACT_SCOPE_STOP_TEST))
+				LOGIC_State = LS_None;
+			break;
+
+		default:
+			break;
 	}
-	return true;
-}
-// ----------------------------------------
 
-bool LOGIC_SetCurrentForCertainLCSU(Int16U Nid, float Current)
-{
-	// Nid вне диапазона
-	if(Nid < CachedLCSUStartNid || Nid >= (CachedLCSUStartNid + DataTable[REG_LCSU_COUNT_MAX]))
-		return false;
-	
-	// Выбранный блок LCSU не активен
-	if(!LCSU_DataArray[Nid - CachedLCSUStartNid].IsActive)
-		return false;
-	
-	// Ток превышает допустимый диапазон
-	if(Current > DataTable[REG_LCSU_MAX_CURRENT])
-		return false;
-	
-	// Очистка уставки тока для всех LCSU
-	LOGIC_ResetLCSUCurrent();
-	
-	// Конфигурация требуемого блока LCSU
-	LCSU_DataArray[Nid - CachedLCSUStartNid].Current = Current;
-	
-	return true;
-}
-// ----------------------------------------
-
-bool LOGIC_DistributeCurrent(float Current)
-{
-	Int16U UsedLCSU = 0;
-	float CurrentPerLCSU;
-
-	if (ActiveLCSUCounter == 0)
-	  return false;
-
-	for (Int16U i = 0; i < DataTable[REG_LCSU_COUNT_MAX]; ++i)
-	  	LCSU_DataArray[i].UsedInPulse = false;
-
-	// Определяем количество необходимых ячеек LCSU
-	UsedLCSU = (Current <= IT_MAX_VALUE_SINGLE_LCSU) ? 1 : ActiveLCSUCounter;
-
-	CurrentPerLCSU = Current / UsedLCSU;
-
-	// Ток превышает допустимый диапазон
-	if (CurrentPerLCSU > CachedLCSUMaxCurrent)
-		return false;
-
-	// Очистка уставки тока для всех LCSU
-	LOGIC_ResetLCSUCurrent();
-
-	// Запись значений и формы импульса тока
-	for(Int16U i = 0; (i < DataTable[REG_LCSU_COUNT_MAX] && UsedLCSU > 0); ++i)
+	if(BHL_GetError().ErrorCode != ERR_NO_ERROR)
 	{
-		if (!LCSU_DataArray[i].IsActive)
-			continue;
-
-		LCSU_DataArray[i].Current = CurrentPerLCSU;
-		LCSU_DataArray[i].UsedInPulse = true;
-		UsedLCSU--;
+		CONTROL_SwitchToFault(FAULT_PROTOCOL);
+		LOGIC_State = LS_Error;
 	}
-	
-	return true;
-}
-// ----------------------------------------
-
-float LOGIC_GetCurrentSetpoint()
-{
-	float P0, P1, P2;
-	float current = DataTable[REG_IT_SETPOINT];
-
-	if (current <= DataTable[REG_I_R0_THRESHOLD])
-	{
-		P0 = DataTable[REG_ISET_R0_P0];
-		P1 = DataTable[REG_ISET_R0_P1];
-		P2 = DataTable[REG_ISET_R0_P2];
-	}
-	else
-	{
-		P0 = DataTable[REG_ISET_R1_P0];
-		P1 = DataTable[REG_ISET_R1_P1];
-		P2 = DataTable[REG_ISET_R1_P2];
-	}
-	
-	current = current * current * P2 + current * P1 + P0;
-
-	return (current > 0) ? current : 0;
-}
-// ----------------------------------------
-
-void LOGIC_ResetLCSUCurrent()
-{
-	for(Int16U i = 0; i < DataTable[REG_LCSU_COUNT_MAX]; ++i)
-	{
-		if(LCSU_DataArray[i].IsActive)
-			LCSU_DataArray[i].Current = 0;
-	}
-}
-// ----------------------------------------
-
-void LOGIC_SelectCurrentRange(float Current)
-{
-	(Current <= DataTable[REG_I_R0_THRESHOLD]) ? LL_SetItRange(true) : LL_SetItRange(false);
-}
-// ----------------------------------------
-
-void LOGIC_StartPulse()
-{
-	// Подготовка оцифровки
-	IT_DMAFlagsReset();
-
-	DMA_ChannelReload(DMA_ADC_IT_CH, VALUES_POWER_DMA_SIZE);
-	DMA_ChannelReload(DMA_ADC_UT_CH, VALUES_POWER_DMA_SIZE);
-	if (DataTable[REG_PCB_TIRIS_IGBT] == PCB_IGBT)
-	{
-		DMA_ChannelReload(DMA_ADC_UT2_UGIG, VALUES_POWER_DMA_SIZE);
-		DMA_ChannelEnable(DMA_ADC_UT2_UGIG, true);
-		// ADC1 (UT2) тактируется TIM1 — должен быть ADSTART до старта TIM1.
-		// Раньше это делал GATE_StartProcess; для IGBT gate его больше не трогает.
-		ADC_InterruptClearFlag(ADC1, OVR);
-		ADC_SamplingStart(ADC1);
-	}
-	DMA_ChannelEnable(DMA_ADC_IT_CH, true);
-	DMA_ChannelEnable(DMA_ADC_UT_CH, true);
-
-	// Запуск оцифровки импульса тока и напряжения в силовой цепи
-	ADC_SamplingStart(ADC3);
-	TIM_Start(TIM1);
-
-	// Запуск импульса тока в силовой цепи
-	LL_SyncLCSU(true);
-	IsImpulse = true;
-}
-// ----------------------------------------
-
-bool LOGIC_FinishProcess()
-{
-	// Завершение оцифровки
-	if(IT_DMASampleCompleted())
-	{
-			TIM_Stop(TIM1);
-			TIM_Stop(TIM6);
-			TIM_Stop(TIM7);
-			IsImpulse = false;
-			LL_SyncScope(false);
-			LL_SyncLCSU(false);
-			GATE_StopProcess();
-
-			// Пересчёт значений
-			MEASURE_ConvertUt(MEMBUF_DMA_Ut, VALUES_POWER_DMA_SIZE);
-			MEASURE_ConvertIt(MEMBUF_DMA_It, VALUES_POWER_DMA_SIZE, LL_ItGetRange());
-			if ((DataTable[REG_PCB_VERSION] == PCB_VERSION_20) && (DataTable[REG_PCB_TIRIS_IGBT] == PCB_IGBT))
-				MEASURE_ConvertUt2(MEMBUF_DMA_Ut2_UgIg, VALUES_POWER_DMA_SIZE);
-			return true;
-	}
-	else
-		return false;
-}
-// ----------------------------------------
-
-void LOGIC_SaveToEndpoint(volatile pFloat32 InputArray, pFloat32 OutputArray, Int16U InputArraySize)
-{
-	Int16U BufferCompression;
-
-	if(InputArraySize >= VALUES_x_SIZE)
-		BufferCompression = InputArraySize / VALUES_x_SIZE;
-	else
-		BufferCompression = 1;
-
-	for(int i = 0; i < InputArraySize; i += BufferCompression)
-		*(OutputArray + i / BufferCompression) = *(InputArray + i);
-}
-// ----------------------------------------
-
-void LOGIC_GetResults(float *UtResult, float *UtCh2Result, float *ItResult, Int16U UtIndex, Int16U ItIndex)
-{
-	float UtMaxVal = DataTable[REG_UT_MAX] ? DataTable[REG_UT_MAX] : UT_MAX_VALUE;
-
-	*UtResult = MEASURE_CollectorAverageValue(MEMBUF_DMA_Ut, UtIndex);
-	if(((Int16U)DataTable[REG_PCB_VERSION] == PCB_VERSION_20) && (DataTable[REG_PCB_TIRIS_IGBT] == PCB_IGBT))
-	{
-		*UtCh2Result = MEASURE_CollectorAverageValue(MEMBUF_DMA_Ut2_UgIg, UtIndex);
-		*UtResult = (*UtResult > UtMaxVal) ? *UtCh2Result : *UtResult;
-	}
-	*ItResult = MEASURE_CollectorAverageValue(MEMBUF_DMA_It, ItIndex);
-}
-// ----------------------------------------
-
-void LOGIC_SaveResults(float UtResult, float ItResult)
-{
-	DataTable[REG_RESULT_UT] = UtResult;
-	DataTable[REG_RESULT_IT] = ItResult;
-	DataTable[REG_RESULT_UG] = MEASURE_GateAverageVoltage();
-	DataTable[REG_RESULT_IG] = MEASURE_GateAverageCurrent();
-}
-// ----------------------------------------
-
-bool LOGIC_CheckResults(float UtResult)
-{
-	float UtMaxVal, UtMinVal;
-	UtMaxVal = DataTable[REG_UT_MAX] ? DataTable[REG_UT_MAX] : UT_MAX_VALUE;
-	UtMinVal = DataTable[REG_UT_MIN] ? DataTable[REG_UT_MIN] : UT_MIN_VALUE;
-
-	return ((UtResult > UtMaxVal) || (UtResult < UtMinVal));
 }
 // ----------------------------------------
