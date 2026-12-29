@@ -7,6 +7,8 @@
 #include "Global.h"
 
 volatile ExternalDeviceState LOGIC_ExtDeviceState;
+volatile DeviceSubState LOGIC_StateRealTime = LSRT_None;
+volatile Int32U LOGIC_RealTimeCounter = 0;
 static volatile LogicState LOGIC_State = LS_None;
 static Int64U Timeout, TimerNewTry;
 static DRCUConfig DRCUSettings;
@@ -19,13 +21,22 @@ LogicState LOGIC_GetState(void)
 }
 // ----------------------------------------
 
-void LOGIC_ResetState(void)
+void LOGIC_RealTime()
 {
+	if(LOGIC_StateRealTime != LSRT_None && LOGIC_StateRealTime != LSRT_WaitForConfig)
+		++LOGIC_RealTimeCounter;
+}
+// ----------------------------------------
+
+void LOGIC_ResetState()
+{
+	LOGIC_StateRealTime = LSRT_None;
+	LOGIC_RealTimeCounter = 0;
 	LOGIC_State = LS_None;
 }
 // ----------------------------------------
 
-static void LOGIC_CacheVariables(void)
+static void LOGIC_CacheVariables()
 {
 	LOGIC_ExtDeviceState.CROVU.Emulate	= DataTable[REG_EMULATE_CROVU];
 	LOGIC_ExtDeviceState.FCROVU.Emulate	= DataTable[REG_EMULATE_FCROVU];
@@ -35,7 +46,7 @@ static void LOGIC_CacheVariables(void)
 }
 // ----------------------------------------
 
-void LOGIC_FaultResetPrepare(void)
+void LOGIC_FaultResetPrepare()
 {
 	LOGIC_CacheVariables();
 	BHL_ResetError();
@@ -43,7 +54,7 @@ void LOGIC_FaultResetPrepare(void)
 }
 // ----------------------------------------
 
-void LOGIC_PowerOnPrepare(void)
+void LOGIC_PowerOnPrepare()
 {
 	LOGIC_CacheVariables();
 	TimerNewTry = 0;
@@ -51,7 +62,7 @@ void LOGIC_PowerOnPrepare(void)
 }
 // ----------------------------------------
 
-void LOGIC_ConfigurePrepare(void)
+void LOGIC_ConfigurePrepare()
 {
 	LOGIC_CacheVariables();
 	MeasurementMode = DataTable[REG_MODE];
@@ -77,7 +88,7 @@ void LOGIC_ConfigurePrepare(void)
 }
 // ----------------------------------------
 
-void LOGIC_PowerOffPrepare(void)
+void LOGIC_PowerOffPrepare()
 {
 	LOGIC_CacheVariables();
 	LOGIC_State = LS_POFF_CROVU;
@@ -144,7 +155,7 @@ static Boolean LOGIC_ScopeCall(Int16U Action)
 }
 // ----------------------------------------
 
-void LOGIC_Process(void)
+void LOGIC_Process()
 {
 	if(LOGIC_State == LS_None || LOGIC_State == LS_Error || LOGIC_State == LS_WaitCommutation)
 		return;

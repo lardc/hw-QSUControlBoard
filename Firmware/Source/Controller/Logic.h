@@ -41,6 +41,16 @@ typedef enum __LogicState
 	LS_POFF_SCOPE		= 409
 } LogicState;
 
+typedef enum __DeviceSubState
+{
+	LSRT_None					= 0,
+	LSRT_WaitForConfig			= 1,
+	LSRT_DirectPulseStart		= 2,
+	LSRT_DirectPulseReady		= 3,
+	LSRT_ReversePulseStart		= 4,
+	LSRT_ReadDataPause			= 5
+} DeviceSubState;
+
 typedef struct __DeviceStateEntity
 {
 	Int16U State;
@@ -57,13 +67,16 @@ typedef struct __ExternalDeviceState
 } ExternalDeviceState;
 
 extern volatile ExternalDeviceState LOGIC_ExtDeviceState;
+extern volatile DeviceSubState LOGIC_StateRealTime;
+extern volatile Int32U LOGIC_RealTimeCounter;
 
 LogicState LOGIC_GetState(void);
-void LOGIC_ResetState(void);
-void LOGIC_FaultResetPrepare(void);
-void LOGIC_PowerOnPrepare(void);
-void LOGIC_ConfigurePrepare(void);
-void LOGIC_PowerOffPrepare(void);
-void LOGIC_Process(void);
+void LOGIC_ResetState();
+void LOGIC_FaultResetPrepare();
+void LOGIC_PowerOnPrepare();
+void LOGIC_ConfigurePrepare();
+void LOGIC_PowerOffPrepare();
+void LOGIC_Process();
+void LOGIC_RealTime();
 
 #endif // __LOGIC_H

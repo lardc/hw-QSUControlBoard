@@ -79,12 +79,34 @@ void INITCFG_ConfigUART()
 }
 //------------------------------------
 
+void INITCFG_ConfigTimer2()
+{
+	TIM_Clock_En(TIM_2);
+	TIM_Config(TIM2, SYSCLK, 1);
+	TIM_OnePulseMode(TIM2, true);
+	TIM_Interupt(TIM2, 0, true);
+	TIM_Stop(TIM2);
+}
+//------------------------------------
+
 void INITCFG_ConfigTimer3()
 {
 	TIM_Clock_En(TIM_3);
 	TIM_Config(TIM3, SYSCLK, TIMER3_uS);
+	// TIM_Config записывает число тактов в ARR, счёт начинается с нуля.
+	--TIM3->ARR;
 	TIM_Interupt(TIM3, 0, true);
 	TIM_Start(TIM3);
+}
+//------------------------------------
+
+void INITCFG_ConfigTimer4()
+{
+	TIM_Clock_En(TIM_4);
+	TIM_Config(TIM4, SYSCLK, TIMER4_uS);
+	--TIM4->ARR;
+	TIM_Interupt(TIM4, 0, true);
+	TIM_Start(TIM4);
 }
 //------------------------------------
 

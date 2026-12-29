@@ -151,7 +151,7 @@ static void DEVPROFILE_FillWRPartDefault()
 }
 // ----------------------------------------
 
-void DEVPROFILE_FillNVPartDefault(void)
+void DEVPROFILE_FillNVPartDefault()
 {
 	for(Int16U i = 0; i < DATA_TABLE_NV_SIZE; ++i)
 		DataTable[i] = Constraint[i].Default;

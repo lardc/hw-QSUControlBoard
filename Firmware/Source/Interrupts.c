@@ -4,6 +4,7 @@
 #include "LowLevel.h"
 #include "Board.h"
 #include "Controller.h"
+#include "Logic.h"
 #include "Global.h"
 
 // Потеря SFTY. Сбрасываем только EXTI3, не затрагивая другие линии.
@@ -47,20 +48,39 @@ void USB_LP_CAN_RX0_IRQHandler()
 }
 //-----------------------------------------
 
+void TIM2_IRQHandler()
+{
+	if(TIM_StatusCheck(TIM2))
+	{
+		TIM_StatusClear(TIM2);
+		LL_StopPreciseEvent();
+	}
+}
+//-----------------------------------------
+
 void TIM3_IRQHandler()
 {
 	static Int16U LED_BlinkTimeCounter = 0;
 	
 	if(TIM_StatusCheck(TIM3))
 	{
+		TIM_StatusClear(TIM3);
 		CONTROL_TimeCounter++;
 		if(++LED_BlinkTimeCounter > TIME_LED_BLINK)
 		{
 			LL_ToggleBoardLED();
 			LED_BlinkTimeCounter = 0;
 		}
+	}
+}
+//-----------------------------------------
 
-		TIM_StatusClear(TIM3);
+void TIM4_IRQHandler()
+{
+	if(TIM_StatusCheck(TIM4))
+	{
+		TIM_StatusClear(TIM4);
+		LOGIC_RealTime();
 	}
 }
 //-----------------------------------------

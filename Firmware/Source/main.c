@@ -13,12 +13,14 @@ int main()
 	INITCFG_ConfigGPIO();
 	INITCFG_ConfigCAN();
 	INITCFG_ConfigUART();
+	INITCFG_ConfigTimer2();
 	INITCFG_ConfigTimer3();
 	INITCFG_ConfigWatchDog();
 
 	
 	// Инициализация логики контроллера
 	CONTROL_Init();
+	INITCFG_ConfigTimer4();
 	
 	while(true)
 		CONTROL_Idle();
