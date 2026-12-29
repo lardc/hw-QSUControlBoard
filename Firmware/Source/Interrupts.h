@@ -3,7 +3,9 @@
 
 #include "stdinc.h"
 
-bool IT_DMASampleCompleted();
-void IT_DMAFlagsReset();
+void EXTI3_IRQHandler();
+void USART1_IRQHandler();
+void USB_LP_CAN_RX0_IRQHandler();
+void TIM3_IRQHandler();
 
 #endif // __INTERRUPTS_H

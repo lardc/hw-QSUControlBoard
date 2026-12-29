@@ -68,7 +68,5 @@ void CONTROL_InitJSONPointers();
 void CONTROL_InitStoragePointers();
 void CONTROL_SetDeviceState(DeviceState NewState, SubState NewSubState);
 void CONTROL_ResetHardware();
-void CONTROL_SaveDataToEndpoint();
-void CONTROL_StartSyncTimers(float SyncTimeMs, float OscSyncTimeMs);
 
 #endif // __CONTROLLER_H

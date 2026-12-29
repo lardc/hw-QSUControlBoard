@@ -178,7 +178,16 @@ static Boolean DEVPROFILE_ValidateFloat(Int16U Address, float Data, float* LowLi
 
 static Boolean DEVPROFILE_DispatchAction(Int16U ActionID, pInt16U UserError)
 {
-	static Int32U MemoryPointer = 0;
+	static Int32U MemoryPointer = FLASH_DIAG_START_ADDR;
+
+	// До переноса словаря и описания хранилища не менять Flash платы.
+	if(ActionID == ACT_SAVE_TO_ROM || ActionID == ACT_RESTORE_FROM_ROM ||
+	   ActionID == ACT_FLASH_DIAG_SAVE || ActionID == ACT_FLASH_DIAG_ERASE)
+	{
+		*UserError = ERR_OPERATION_BLOCKED;
+		return TRUE;
+	}
+
 	switch (ActionID)
 	{
 		case ACT_SAVE_TO_ROM:

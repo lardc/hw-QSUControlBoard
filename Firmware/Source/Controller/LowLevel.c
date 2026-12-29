@@ -3,78 +3,60 @@
 
 // Include
 #include "Board.h"
-#include "Delay.h"
 
 // Functions
 //
 void LL_ToggleBoardLED()
 {
-	GPIO_Toggle(GPIO_LED);
+	GPIO_SetState(GPIO_LED, !GPIO_GetState(GPIO_LED));
 }
 //------------------------------------
 
-void LL_SyncLCSU(bool State)
+void LL_ResetOutputs()
 {
-	GPIO_SetState(GPIO_SYNC_LCSU, State);
+	GPIO_SetState(GPIO_IND, false);
+	GPIO_SetState(GPIO_SDC_SYNC, false);
+	GPIO_SetState(GPIO_SRC1_SYNC, false);
+	GPIO_SetState(GPIO_FCROVU_SYNC, false);
+	GPIO_SetState(GPIO_CROVU_SYNC, false);
+	GPIO_SetState(GPIO_SCOPE_SYNC, false);
+	GPIO_SetState(GPIO_DUT_CTRL, false);
+	GPIO_SetState(GPIO_DUT_SW, false);
 }
 //------------------------------------
 
 void LL_SyncScope(bool State)
 {
-	GPIO_SetState(GPIO_SYNC_OSC, State);
-}
-//------------------------------------
-
-void LL_AnalogInputsSelfTest(bool State)
-{
-	GPIO_SetState(GPIO_AIN_ST, State);
-}
-//------------------------------------
-
-void LL_AnalogInputsDiagGate(bool State)
-{
-	GPIO_SetState(GPIO_UGT_SELF_TEST, State);
+	GPIO_SetState(GPIO_SCOPE_SYNC, State);
 }
 //------------------------------------
 
 void LL_ExtIndication(bool State)
 {
-	GPIO_SetState(GPIO_IND_CTRL, State);
+	GPIO_SetState(GPIO_IND, State);
 }
 //------------------------------------
 
 void LL_ExtIndicationToggle()
 {
-	GPIO_Toggle(GPIO_IND_CTRL);
+	GPIO_SetState(GPIO_IND, !GPIO_GetState(GPIO_IND));
 }
 //------------------------------------
-
-void LL_WriteDAC(Int16U Data)
-{
-	DAC_SetValueCh2(DAC1, Data);
-}
-//-----------------------------
 
 bool LL_GetSafetyState()
 {
-	return GPIO_GetState(GPIO_SAFETY);
+	return GPIO_GetState(GPIO_SFTY);
 }
 //------------------------------------
 
-void LL_SetItRange(bool Range)
+bool LL_DCUReady()
 {
-	GPIO_SetState(GPIO_IT_RANGE, Range);
+	return GPIO_GetState(GPIO_SDC_READY);
 }
 //------------------------------------
 
-bool LL_ItGetRange()
+bool LL_CSU_ITrig()
 {
-	return GPIO_GetState(GPIO_IT_RANGE);
-}
-//------------------------------------
-
-void LL_SetSafetyState(bool State)
-{
-	GPIO_SetState(GPIO_SAFETY, State);
+	return GPIO_GetState(GPIO_CSU_ITRIG) == CSU_ITRIG_ACTIVE_LEVEL;
 }
 //------------------------------------

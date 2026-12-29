@@ -57,8 +57,21 @@ void IO_Config()
 	RCC_GPIO_Clk_EN(PORTA);
 	RCC_GPIO_Clk_EN(PORTB);
 
-	//Выходы
-	GPIO_Config(LED_BLINK_PORT, LED_BLINK_PIN, Output, PushPull, HighSpeed, NoPull);
+	// Удерживаем управляющие выходы в нуле, пока активен загрузчик.
+	static const GPIO_PortPinSetting Outputs[] =
+	{
+		{GPIOA, Pin_0}, {GPIOA, Pin_2},                    // IND, SDC_SYNC
+		{GPIOA, Pin_4}, {GPIOA, Pin_5}, {GPIOA, Pin_6},   // SRC3, SRC2, SRC1
+		{GPIOA, Pin_7}, {GPIOB, Pin_0}, {GPIOB, Pin_1},   // FCROVU, CROVU, CSU
+		{GPIOB, Pin_2}, {GPIOB, Pin_3}, {GPIOB, Pin_4},   // SCOPE, DUT_CTRL, DUT_SW
+		{GPIOB, Pin_5}, {GPIOB, Pin_6},                    // PROT_REL, I_SYNC
+		{LED_BLINK_PORT, LED_BLINK_PIN}
+	};
+	for (unsigned i = 0; i < sizeof(Outputs) / sizeof(Outputs[0]); ++i)
+	{
+		GPIO_SetState(Outputs[i], false);
+		GPIO_InitPushPullOutput(Outputs[i]);
+	}
 
 	//Альтернативные функции портов
 	GPIO_Config(GPIOA, Pin_9, AltFn, PushPull, HighSpeed, NoPull); //PA9(USART1 TX)
